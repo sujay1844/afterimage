@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Corner Shop</title>
+    <style>
+      * { box-sizing: border-box }
+      body { margin: 0; padding: 24px; font: 16px/1.5 system-ui, sans-serif; color: #1d2b27; background: #f4f7f5 }
+      header { display: flex; align-items: center; gap: 12px }
+      h1 { margin: 0; font-size: 24px }
+      form { display: grid; gap: 12px; max-width: 360px; margin-top: 24px; padding: 20px; background: #fff; border-radius: 12px }
+      label { display: grid; gap: 4px }
+      label.row { display: flex; align-items: center; gap: 8px }
+      input:not([type=checkbox]), select, textarea, button { width: 100%; padding: 8px; font: inherit; border: 1px solid #9db0a9; border-radius: 6px }
+      li { margin-top: 4px }
+    </style>
+    <style id="from-js"></style>
+  </head>
+  <body>
+    <!-- Every element here exercises something the serializer has to get right. -->
+    <header>
+      <img src="./logo.svg" width="40" height="40" alt="">
+      <h1>Corner Shop</h1>
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+        <defs>
+          <linearGradient id="sun"><stop stop-color="#f6b73c" /><stop offset="1" stop-color="#e4572e" /></linearGradient>
+        </defs>
+        <circle cx="12" cy="12" r="10" fill="url(#sun)" />
+      </svg>
+    </header>
+    <form>
+      <label>Name <input name="name" value="Your name"></label>
+      <label>Size
+        <select name="size"><option>Small</option><option>Medium</option><option>Large</option></select>
+      </label>
+      <label>Note <textarea name="note" rows="2">Leave at the door</textarea></label>
+      <label class="row"><input type="checkbox" name="gift" checked> Gift wrap</label>
+      <button type="button">Add to basket</button>
+    </form>
+    <ul id="basket"></ul>
+    <script>
+      const basket = document.querySelector('#basket')
+      document.querySelector('#from-js').sheet.insertRule('button { background: #1f5c4d; color: #fff }')
+      document.querySelector('button').addEventListener('click', () => {
+        const { name, size } = document.querySelector('form').elements
+        const item = document.createElement('li')
+        item.append(size.value, ' for ', name.value)
+        basket.append(item)
+      })
+    </script>
+  </body>
+</html>
