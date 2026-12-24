@@ -28,6 +28,8 @@ export type Recording = {
   send(event: EventData): void
   /** Sends the changes in `pending` once the current script has finished. */
   scheduleFlush(): void
+  /** Sends all changes so far, for an event that only makes sense after them. */
+  flushNow(): void
   listen<E extends Event>(target: EventTarget, type: string, handler: (event: E) => void): void
   every(interval: number, run: () => void): void
 }
@@ -65,6 +67,7 @@ export function record(
         if (!controller.signal.aborted) flush(observer.takeRecords())
       })
     },
+    flushNow: () => flush(observer.takeRecords()),
     listen(target, type, handler) {
       target.addEventListener(type, handler as EventListener, {
         capture: true,

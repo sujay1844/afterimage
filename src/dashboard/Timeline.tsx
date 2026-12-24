@@ -83,7 +83,7 @@ export function Timeline({ player, session }: { player: Player; session: Session
             className={`marker ${kind}`}
             style={{ left: `${share(at) * 100}%` }}
             aria-label={`${MARKER_NAMES[kind]} at ${formatDuration(at - startedAt)}: ${members[0]!.label}`}
-            onClick={() => void player.seek(Math.max(at - 1500, startedAt)).then(() => player.play())}
+            onClick={() => player.playFrom(Math.max(at - 1500, startedAt))}
           >
             <Icon name={kind} size={16} />
             {members.length > 1 && <span className="count">{members.length}</span>}

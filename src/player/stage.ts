@@ -55,7 +55,9 @@ export class Stage {
 
   /** Builds a page behind the current one, and swaps them once it can be shown without flickering. */
   show(snapshot: SnapshotEvent): void {
-    const old = this.viewport.querySelectorAll('iframe')
+    // On top is the page that can be seen, and below it the ones that are still loading. Of those, one is enough.
+    const waiting = [...this.viewport.querySelectorAll('iframe')].slice(0, -2)
+    for (const frame of waiting) frame.remove()
     const frame = document.createElement('iframe')
     frame.sandbox.add('allow-same-origin')
     frame.tabIndex = -1
@@ -77,7 +79,7 @@ export class Stage {
 
     void whenLoaded(frame.contentDocument!).then(() => {
       restoreScroll(scene)
-      for (const previous of old) previous.remove()
+      while (frame.nextElementSibling?.localName === 'iframe') frame.nextElementSibling.remove()
     })
   }
 
@@ -88,6 +90,7 @@ export class Stage {
     if (event.type === 'focus') return this.focus(event.id)
     if (!this.scene) return
     if (event.type === 'scroll') this.scene.scroll.set(event.id, [event.x, event.y])
+    if (event.type === 'mutation' && event.removes) forgetScroll(this.scene, event.removes)
     applyEvent(event, this.scene.page)
     if (event.type === 'mutation' || event.type === 'scroll') this.isPointerStale = true
   }
@@ -113,10 +116,20 @@ export class Stage {
 
   /** Outlines a node for a moment, scrolling it into view if the user had it off screen. */
   highlight(id: number): void {
-    const node = this.scene?.page.mirror.getNode(id)
+    if (!this.scene) return
+    const { page, scroll, frame } = this.scene
+    const node = page.mirror.getNode(id)
     const element = node && (isElement(node) ? node : node.parentElement)
-    const box = element?.getBoundingClientRect()
-    if (!box || box.width === 0) return
+    const document = frame.contentDocument!
+    if (!element || element.getBoundingClientRect().width === 0) return
+    const { top, bottom } = element.getBoundingClientRect()
+    if (bottom < 0 || top > this.height) {
+      const { scrollLeft, scrollTop } = document.scrollingElement!
+      const offset: [number, number] = [scrollLeft, scrollTop + top - this.height / 2]
+      scroll.set(page.mirror.getId(document)!, offset)
+      restoreScroll(this.scene)
+    }
+    const box = element.getBoundingClientRect()
     const marker = this.addMarker('highlight')
     Object.assign(marker.style, {
       left: `${box.left}px`,
@@ -165,6 +178,16 @@ export class Stage {
 
 function restoreScroll({ page, scroll }: Scene): void {
   for (const [id, [x, y]] of scroll) scrollTo(id, x, y, page)
+}
+
+/** Browsers forget where an element was scrolled to when it is moved. */
+function forgetScroll({ page, scroll }: Scene, removes: number[]): void {
+  if (scroll.size === 0) return
+  const removed = removes.map((id) => page.mirror.getNode(id))
+  for (const id of scroll.keys()) {
+    const node = page.mirror.getNode(id)
+    if (!node || removed.some((ancestor) => ancestor?.contains(node))) scroll.delete(id)
+  }
 }
 
 async function whenLoaded(document: Document): Promise<void> {

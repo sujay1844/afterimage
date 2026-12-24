@@ -5,8 +5,9 @@ import { Link } from './router.tsx'
 
 const HITS_SHOWN = 6
 
-export function SearchResults({ query }: { query: string }) {
-  const { data: results, error } = useLoaded(query, (signal) => api.search(query, signal))
+export function SearchResults({ query: latest }: { query: string }) {
+  // While the next search is running, the results still belong to the one before.
+  const { data: results, error, key: query = latest } = useLoaded(latest, (signal) => api.search(latest, signal))
   if (error) return <p role="alert">The search failed: {error}</p>
   if (!results) return null
   if (results.length === 0) {

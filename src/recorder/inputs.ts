@@ -6,7 +6,7 @@ const STATE_ATTRIBUTES = new Set(['value', 'checked', 'selected', 'open'])
 /** Only keys that act on the page. Keys that type something are never recorded. */
 const ACTION_KEYS = new Set(['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 
-export function watchInputs({ serializer, send, listen }: Recording) {
+export function watchInputs({ serializer, send, listen, flushNow }: Recording) {
   const { mirror, privacy } = serializer
   const lastValues = new WeakMap<Element, string>()
 
@@ -37,7 +37,16 @@ export function watchInputs({ serializer, send, listen }: Recording) {
     },
 
     watchDocument(document: Document, view: View): (() => void)[] {
-      listen(document, 'input', (event) => sendState(event.composedPath()[0] as Element, true))
+      listen(document, 'input', (event) => {
+        const target = event.composedPath()[0] as Element
+        if (!(target as HTMLElement).isContentEditable && !(isTag(target, 'input') && target.type === 'file')) {
+          return sendState(target, true)
+        }
+        // These have no state to send, only the fact that the user changed them.
+        flushNow()
+        const id = mirror.getId(target)
+        if (id !== undefined && !privacy.isBlocked(target)) send({ type: 'input', id, state: {}, byUser: true })
+      })
       // Opening a popover changes nothing in the DOM.
       listen(document, 'toggle', ({ target }) => isElement(target as Node) && sendState(target as Element))
       listen(document, 'reset', ({ target }) => {

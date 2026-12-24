@@ -9,7 +9,9 @@ const RAGE_DISTANCE = 30
 const DEAD_AFTER = 1500
 const IDLE_AFTER = 5000
 const INTERACTIVE_TAGS = new Set(['button', 'a', 'summary'])
-const INTERACTIVE_ROLES = new Set(['button', 'link', 'tab', 'menuitem', 'switch', 'checkbox'])
+export const INTERACTIVE_ROLES = new Set(
+  'button link tab menuitem menuitemcheckbox menuitemradio switch checkbox radio option treeitem combobox'.split(' '),
+)
 const USER_EVENTS = new Set<RecordedEvent['type']>(['mouse', 'click', 'input', 'scroll', 'key', 'focus'])
 /** What counts as the page reacting to a click. */
 const REACTIONS = new Set<RecordedEvent['type']>(['mutation', 'input', 'scroll', 'navigate', 'snapshot', 'request', 'rule'])
@@ -34,13 +36,13 @@ export class Insights {
     const { timestamp: at } = event
     this.settle(at)
     if (REACTIONS.has(event.type)) this.unanswered = null
-    const isUserEvent = USER_EVENTS.has(event.type)
+    const isUserEvent = USER_EVENTS.has(event.type) && !(event.type === 'click' && event.byPage)
     if (isUserEvent) {
       if (this.lastUserEvent) this.activeMs += Math.min(at - this.lastUserEvent, IDLE_AFTER)
       this.lastUserEvent = at
     }
 
-    if (event.type === 'click') this.click(event.id, event.x, event.y, at, page)
+    if (event.type === 'click' && !event.byPage) this.click(event.id, event.x, event.y, at, page)
     const label = describe(event)
     if (label) this.emit({ at, ...label })
     return isUserEvent

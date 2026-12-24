@@ -58,7 +58,7 @@ export function SessionView({ id }: { id: string }) {
 
 function Recording({ session }: { session: SessionDetail }) {
   const { searchParams } = useUrl()
-  const start = session.startedAt + Number(searchParams.get('t') ?? 0)
+  const start = session.startedAt + (Number(searchParams.get('t')) || 0)
   const node = Number(searchParams.get('node')) || null
   const container = useRef<HTMLDivElement>(null)
   const theater = useRef<HTMLDivElement>(null)
@@ -74,12 +74,17 @@ function Recording({ session }: { session: SessionDetail }) {
   useEffect(() => {
     if (!player) return
     // The text only just appeared at this moment, so give it time to be part of the picture.
-    void player.seek(node ? start + 50 : start).then(() => (node ? player.stage.highlight(node) : player.play()))
+    if (!node) return player.playFrom(start)
+    player.pause()
+    void player.seek(start + 50).then((isThere) => isThere && player.stage.highlight(node))
   }, [player, start, node])
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (!player || event.metaKey || event.ctrlKey || event.altKey) return
-    if ((event.target as Element).closest('input, select, textarea, dialog, button, [role=slider]')) return
+    const target = event.target as Element
+    // These have their own use for the key.
+    const isTaken = target.closest(event.key === ' ' ? 'button, a, input, dialog' : 'dialog, [role=slider], [role=tab]')
+    if (isTaken || target.matches('input:not([type=checkbox])')) return
     if (event.key === ' ') toggle(player)
     else if (event.key === 'ArrowLeft') void player.seek(player.time - SKIP)
     else if (event.key === 'ArrowRight') void player.seek(player.time + SKIP)
@@ -104,9 +109,13 @@ function Recording({ session }: { session: SessionDetail }) {
 }
 
 function Controls({ player, session, onExpand }: { player: Player; session: SessionDetail; onExpand: () => void }) {
-  const { status, speed, skipsIdle, isSkipping, error } = usePlayerState(player)
+  const { status, wantsPlay, speed, skipsIdle, isSkipping, error } = usePlayerState(player)
   const time = usePlayerTime(player)
-  const label = { playing: 'Pause', ended: 'Play again', paused: 'Play', loading: 'Play' }[status]
+  const [label, icon] = wantsPlay
+    ? (['Pause', 'pause'] as const)
+    : status === 'ended'
+      ? (['Play again', 'restart'] as const)
+      : (['Play', 'play'] as const)
 
   return (
     <div className="controls">
@@ -114,7 +123,7 @@ function Controls({ player, session, onExpand }: { player: Player; session: Sess
       <Timeline player={player} session={session} />
       <div className="buttons">
         <button type="button" className="button play" aria-label={label} title={label} onClick={() => toggle(player)}>
-          <Icon name={status === 'playing' ? 'pause' : status === 'ended' ? 'restart' : 'play'} size={22} />
+          <Icon name={icon} size={22} />
         </button>
         <span className="clock">
           {formatDuration(time - session.startedAt)} <span>/ {formatDuration(session.endedAt - session.startedAt)}</span>
@@ -143,7 +152,7 @@ function Controls({ player, session, onExpand }: { player: Player; session: Sess
 
 function LiveView({ id, onEnd }: { id: string; onEnd: () => void }) {
   const container = useRef<HTMLDivElement>(null)
-  const [hasEnded, setHasEnded] = useState(false)
+  const [end, setEnd] = useState<string | null>(null)
 
   useEffect(() => {
     const player = new Player(container.current!, { from: 0, to: 0, blocks: [], idle: [], load: async () => [] })
@@ -152,7 +161,11 @@ function LiveView({ id, onEnd }: { id: string; onEnd: () => void }) {
       const message = JSON.parse(data) as LiveMessage
       if (message.type === 'events') return player.follow(message.events)
       source.close()
-      setHasEnded(true)
+      setEnd('The visitor has left.')
+    })
+    // The browser connects again by itself, unless the server has said no.
+    source.addEventListener('error', () => {
+      if (source.readyState === EventSource.CLOSED) setEnd('This visit cannot be watched live any more.')
     })
     return () => {
       source.close()
@@ -165,9 +178,9 @@ function LiveView({ id, onEnd }: { id: string; onEnd: () => void }) {
       <div className="theater">
         <div className="screen" ref={container} />
         <div className="controls live-controls">
-          {hasEnded ? (
+          {end ? (
             <>
-              The visitor has left.
+              {end}
               <button type="button" className="button" onClick={onEnd}>
                 Watch the recording
               </button>
@@ -184,7 +197,7 @@ function LiveView({ id, onEnd }: { id: string; onEnd: () => void }) {
 }
 
 function toggle(player: Player): void {
-  if (player.state.status === 'playing') player.pause()
+  if (player.state.wantsPlay) player.pause()
   else player.play()
 }
 

@@ -149,6 +149,68 @@ describe('playing', () => {
   }
   const textOf = (player: Player) => player.stage.document?.querySelector('p')?.textContent
 
+  const count = (length: number) => [first, ...Array.from({ length }, (_, index) => page(index + 1))]
+
+  test('does not hang on a visit without any length', async () => {
+    const player = openPlayer(toRecording(timed([first], 100), 1).recording)
+    player.playFrom(START)
+    await expect.poll(() => player.state.status).toBe('ended')
+    player.play()
+    await wait(20)
+    expect(player.state.status).toBe('ended')
+    expect(textOf(player)).toBe('0')
+  })
+
+  test('does what was asked last, however slow loading is', async () => {
+    const { recording } = toRecording(timed(count(60), 100), 5)
+    const load = (ordinal: number) => wait(150).then(() => recording.load(ordinal))
+    const player = openPlayer({ ...recording, load })
+    const settled = async () => {
+      await wait(400)
+      const { time } = player
+      await wait(100)
+      return { status: player.state.status, isMoving: player.time !== time }
+    }
+
+    void player.seek(START + 1000)
+    player.play()
+    expect(await settled()).toEqual({ status: 'playing', isMoving: true })
+    void player.seek(START + 3000)
+    player.pause()
+    expect(await settled()).toEqual({ status: 'paused', isMoving: false })
+    player.playFrom(START + 4000)
+    void player.seek(START + 200)
+    expect(await settled()).toEqual({ status: 'playing', isMoving: true })
+    player.pause()
+    expect(textOf(player)).toBe(String(Math.floor((player.time - START) / 100)))
+  })
+
+  test('goes on after an event that makes no sense', async () => {
+    const events = timed(count(10), 50)
+    events[3] = { type: 'mutation', adds: [{ parentId: 5, nextId: null, node: 4 }], timestamp: events[3]!.timestamp }
+    const player = openPlayer(toRecording(events, 20).recording)
+    await player.seek(START)
+    player.play()
+    await expect.poll(() => player.state.status, { timeout: 3000 }).toBe('ended')
+    expect(textOf(player)).toBe('10')
+  })
+
+  test('keeps few pages while seeking quickly, and brings a search hit into view', async () => {
+    const events = timed(count(40), 100)
+    const player = openPlayer(toRecording(events, 5).recording)
+    for (let offset = 3900; offset > 0; offset -= 100) await player.seek(START + offset)
+    const viewport = player.stage.document!.defaultView!.frameElement!.parentElement!
+    expect(viewport.querySelectorAll('iframe').length).toBeLessThanOrEqual(3)
+    await expect.poll(() => viewport.querySelectorAll('iframe').length).toBe(1)
+
+    const { document } = player.stage
+    document!.body.insertAdjacentHTML('afterbegin', '<div style="height: 4000px"></div>')
+    player.stage.highlight(4)
+    const { top } = document!.querySelector('p')!.getBoundingClientRect()
+    expect(top).toBeGreaterThan(0)
+    expect(top).toBeLessThan(600)
+  })
+
   test('keeps time, at any speed, and stops at the end', async () => {
     const events = timed([first, ...Array.from({ length: 40 }, (_, index) => page(index + 1))], 100)
     const player = openPlayer(toRecording(events, 5).recording)

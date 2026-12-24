@@ -520,6 +520,15 @@ mark {
   text-align: left;
   overflow-wrap: anywhere;
 }
+.tooltip > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.tabpanel {
+  display: contents;
+}
 .tooltip[data-side='left'] {
   right: 0;
   left: auto;

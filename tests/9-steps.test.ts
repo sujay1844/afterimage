@@ -87,3 +87,47 @@ test('turns a session into a test', async () => {
   ])
   expect(code).toContain('// What went wrong there: boom await evil()\n')
 })
+
+test('exports what people do besides clicking buttons', async () => {
+  const { source, events } = mirrorPage(
+    `<title>Form</title><input aria-label="Date" readonly><button aria-label="14">14</button>
+    <div contenteditable role="textbox" aria-label="Note"></div><input type="file" aria-label="Photo" hidden>
+    <button aria-label="Upload">Upload</button><label>Day <input type="date"></label>
+    <select multiple aria-label="Sizes"><option>S</option><option>M</option><option>L</option></select>
+    <div role="main"><p id="text">plain</p></div>`,
+    { signals: true },
+  )
+  const find = <T extends HTMLElement>(selector: string) => source.querySelector<T>(selector)!
+  find('[aria-label=Upload]').onclick = () => find('[type=file]').click()
+  find('[type=file]').addEventListener('click', (event) => event.preventDefault())
+  const page = new VirtualPage()
+  const reader = new StepReader(page)
+  const frame = browser.frameLocator(browser.elementLocator(source.defaultView!.frameElement!))
+  await frame.getByLabelText('Date').click()
+  await frame.getByLabelText('14').click()
+  await frame.getByLabelText('Note').fill('hello there')
+  await frame.getByLabelText('Upload').click()
+  find('[type=file]').dispatchEvent(new Event('input', { bubbles: true }))
+  await frame.getByLabelText('Day').fill('2026-12-24')
+  await frame.getByLabelText('Sizes').selectOptions(['S', 'L'])
+  await frame.getByText('plain').click()
+  await wait(50)
+  for (const event of [...events, { type: 'navigate', url: 'https://shop.test/list', title: 'List', back: 1, timestamp: Date.now() } as const]) {
+    page.apply(event)
+    reader.read(event)
+  }
+
+  const code = toPlaywrightTest(reader.steps, { title: 'Form', source: 'here' })
+  const actions = code.split('\n').filter((line) => /^ {2}await page\.(get|loc|goB)/.test(line))
+  expect(actions.map((line) => line.trim().replace('await page.', ''))).toEqual([
+    `getByRole('textbox', { name: 'Date', exact: true }).click()`,
+    `getByRole('button', { name: '14', exact: true }).click()`,
+    `getByRole('textbox', { name: 'Note', exact: true }).fill('test')`,
+    `getByRole('button', { name: 'Upload', exact: true }).click()`,
+    `getByLabel('Photo', { exact: true }).setInputFiles({ name: 'test.txt', mimeType: 'text/plain', buffer: Buffer.from('test') })`,
+    `getByLabel('Day', { exact: true }).fill('2030-01-15')`,
+    `getByRole('listbox', { name: 'Sizes', exact: true }).selectOption(['S', 'L'])`,
+    `locator('#text').click()`,
+    `goBack()`,
+  ])
+})

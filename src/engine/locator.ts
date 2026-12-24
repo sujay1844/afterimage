@@ -1,5 +1,5 @@
 import { childrenOf, descend, type PageNode } from './page.ts'
-import { isUnreadable } from './text.ts'
+import { INLINE_TAGS, isHidden, isUnreadable } from './text.ts'
 
 /** How to find an element again, the way a person would describe it if possible. */
 export type Locator = {
@@ -10,7 +10,7 @@ export type Locator = {
 } & (
   | { by: 'testId'; value: string }
   | { by: 'role'; role: string; name: string }
-  | { by: 'label' | 'css'; value: string }
+  | { by: 'label' | 'placeholder' | 'css'; value: string }
 )
 
 type Query = Locator extends infer Each ? (Each extends Locator ? Omit<Each, 'frames' | 'index'> : never) : never
@@ -20,15 +20,15 @@ const MASK = '•'
 const MAX_NAME = 80
 const ROLES: Record<string, string> = {
   button: 'button',
-  summary: 'button',
   textarea: 'textbox',
-  select: 'combobox',
   option: 'option',
   img: 'img',
   h1: 'heading',
   h2: 'heading',
   h3: 'heading',
   h4: 'heading',
+  h5: 'heading',
+  h6: 'heading',
 }
 const INPUT_ROLES: Record<string, string> = {
   checkbox: 'checkbox',
@@ -45,59 +45,109 @@ const INPUT_ROLES: Record<string, string> = {
   tel: 'textbox',
   url: 'textbox',
 }
+/** Only these are named after what is in them. */
+const NAMED_BY_CONTENT = new Set(
+  `button link heading option checkbox radio tab menuitem menuitemcheckbox menuitemradio switch treeitem cell gridcell row
+  columnheader rowheader tooltip`.split(/\s+/),
+)
 const LABELLED_TAGS = new Set(['input', 'select', 'textarea'])
 /** Ids that a framework made up are different on every visit. */
 const STABLE_ID = /^[a-z][a-z_-]*$/i
 
-export function locate(node: PageNode): Locator {
-  const root = documentOf(node)
-  const frames = framesAround(root)
-  const peers = [...descend(root)].filter((other) => other.type === 'element' && documentOf(other) === root)
-  let ambiguous: Locator | null = null
-  for (const query of queriesFor(node)) {
-    const matches = peers.filter((other) => queriesFor(other).some((candidate) => isSame(candidate, query)))
-    if (matches.length === 1) return { ...query, frames }
-    ambiguous ??= { ...query, frames, index: matches.indexOf(node) }
+/** Elements by id and labels by the id they are for, in one document or shadow root. */
+type Index = { ids: Map<string, PageNode[]>; labels: Map<string, PageNode[]> }
+
+/** Remembers these while one question about the page is answered. After that, the page may have changed. */
+class Lookup {
+  private readonly indexes = new Map<PageNode, Index>()
+
+  of(node: PageNode): Index {
+    const root = rootOf(node)
+    const existing = this.indexes.get(root)
+    if (existing) return existing
+    const elements = [...descend(root)].filter((element) => element.type === 'element')
+    const index = {
+      ids: Map.groupBy(elements, ({ attributes }) => attributes.id ?? ''),
+      labels: Map.groupBy(elements, ({ tagName, attributes }) => (tagName === 'label' && attributes.for) || ''),
+    }
+    this.indexes.set(root, index)
+    return index
   }
-  return ambiguous ?? { by: 'css', value: cssPath(node), frames }
+}
+
+export function locate(node: PageNode): Locator {
+  const lookup = new Lookup()
+  const root = documentOf(node)
+  const frames = framesAround(root, lookup)
+  const peers = peersIn(root)
+  let ambiguous: Locator | null = null
+  for (const query of queriesFor(node, lookup)) {
+    const matches = peers.filter(
+      (peer) =>
+        // Playwright does not look for roles in what is hidden.
+        !(query.by === 'role' && peer.isHidden) && queriesFor(peer.node, lookup).some((other) => isSame(other, query)),
+    )
+    if (matches.length === 1) return { ...query, frames }
+    ambiguous ??= { ...query, frames, index: matches.findIndex((peer) => peer.node === node) }
+  }
+  return ambiguous ?? { by: 'css', value: cssPath(node, lookup), frames }
+}
+
+/** All elements of a document in order, without those in its frames. */
+function peersIn(root: PageNode): { node: PageNode; isHidden: boolean }[] {
+  const peers: { node: PageNode; isHidden: boolean }[] = []
+  const waiting = [{ node: root, isHidden: false }]
+  while (waiting.length > 0) {
+    const { node, isHidden: isInsideHidden } = waiting.pop()!
+    const isGone = isInsideHidden || node.attributes['aria-hidden'] === 'true' || isHidden(node)
+    if (node.type === 'element') peers.push({ node, isHidden: isGone })
+    for (let child = node.last; child; child = child.previous) waiting.push({ node: child, isHidden: isGone })
+    if (node.root?.type === 'shadow') waiting.push({ node: node.root, isHidden: isGone })
+  }
+  return peers
 }
 
 /** What assistive technology calls an element. Covers the common cases of the specification. */
-export function accessibleName(node: PageNode): string {
+export function accessibleName(node: PageNode, lookup = new Lookup()): string {
   const { attributes, tagName } = node
-  const labelledBy = attributes['aria-labelledby']
-  if (labelledBy) {
-    const names = labelledBy.split(/\s+/).map((id) => findById(node, id))
-    return clean(names.map((element) => (element ? contentOf(element) : '')).join(' '))
-  }
-  if (attributes['aria-label']) return clean(attributes['aria-label'])
+  const label = labelOf(node, lookup)
+  if (label) return label
   if (tagName === 'img') return clean(attributes.alt ?? '')
   if (tagName === 'input' && ['submit', 'button', 'reset'].includes(attributes.type ?? '')) {
     return clean(attributes.value ?? '')
   }
-  if (LABELLED_TAGS.has(tagName)) return labelOf(node) || clean(attributes.title ?? attributes.placeholder ?? '')
-  return clean(contentOf(node)) || clean(attributes.title ?? '')
+  if (LABELLED_TAGS.has(tagName)) return clean(attributes.title ?? attributes.placeholder ?? '')
+  const content = NAMED_BY_CONTENT.has(roleOf(node) ?? '') ? clean(contentOf(node)) : ''
+  return content || clean(attributes.title ?? '')
 }
 
 export function roleOf({ tagName, attributes }: PageNode): string | undefined {
   if (attributes.role) return attributes.role
   if (tagName === 'a') return 'href' in attributes ? 'link' : undefined
-  if (tagName === 'input') return INPUT_ROLES[attributes.type ?? 'text']
-  return ROLES[tagName]
+  if (tagName === 'select') return 'multiple' in attributes || Number(attributes.size) > 1 ? 'listbox' : 'combobox'
+  if (tagName !== 'input') return ROLES[tagName]
+  const role = INPUT_ROLES[attributes.type ?? 'text']
+  return attributes.list && (role === 'textbox' || role === 'searchbox') ? 'combobox' : role
 }
 
 /** Best first. */
-function queriesFor(node: PageNode): Query[] {
+function queriesFor(node: PageNode, lookup: Lookup): Query[] {
   const { attributes } = node
   const queries: Query[] = []
   if (attributes[TEST_ID]) queries.push({ by: 'testId', value: attributes[TEST_ID] })
   const role = roleOf(node)
-  const name = role || LABELLED_TAGS.has(node.tagName) ? accessibleName(node) : ''
-  const isUsable = name !== '' && name.length <= MAX_NAME && !name.includes(MASK)
-  if (role && isUsable) queries.push({ by: 'role', role, name })
-  else if (isUsable && LABELLED_TAGS.has(node.tagName)) queries.push({ by: 'label', value: name })
+  const name = role ? accessibleName(node, lookup) : ''
+  if (role && isUsable(name)) queries.push({ by: 'role', role, name })
+  const label = labelOf(node, lookup)
+  if (isUsable(label)) queries.push({ by: 'label', value: label })
+  const placeholder = clean(attributes.placeholder ?? '')
+  if (isUsable(placeholder)) queries.push({ by: 'placeholder', value: placeholder })
   if (attributes.id && STABLE_ID.test(attributes.id)) queries.push({ by: 'css', value: `#${attributes.id}` })
   return queries
+}
+
+function isUsable(name: string): boolean {
+  return name !== '' && name.length <= MAX_NAME && !name.includes(MASK)
 }
 
 function isSame(a: Query, b: Query): boolean {
@@ -105,12 +155,19 @@ function isSame(a: Query, b: Query): boolean {
   return a.by === b.by && 'value' in a && 'value' in b && a.value === b.value
 }
 
-function labelOf(field: PageNode): string {
-  for (let node = field.parent; node; node = node.parent) if (node.tagName === 'label') return clean(contentOf(node))
-  const { id } = field.attributes
-  if (!id) return ''
-  const label = [...descend(rootOf(field))].find((node) => node.tagName === 'label' && node.attributes.for === id)
-  return label ? clean(contentOf(label)) : ''
+/** The name an element was given on purpose, as opposed to one that follows from its contents. */
+function labelOf(node: PageNode, lookup: Lookup): string {
+  const { id, 'aria-label': ariaLabel, 'aria-labelledby': labelledBy } = node.attributes
+  if (labelledBy) {
+    const names = labelledBy.split(/\s+/).map((other) => lookup.of(node).ids.get(other)?.[0])
+    const name = clean(names.map((element) => (element ? element.attributes['aria-label'] || contentOf(element) : '')).join(' '))
+    if (name) return name
+  }
+  if (ariaLabel) return clean(ariaLabel)
+  if (!LABELLED_TAGS.has(node.tagName)) return ''
+  const labels = new Set(id ? lookup.of(node).labels.get(id) : [])
+  for (let around = node.parent; around; around = around.parent) if (around.tagName === 'label') labels.add(around)
+  return clean([...labels].map(contentOf).join(' '))
 }
 
 /** The text of an element as assistive technology reads it. */
@@ -126,16 +183,13 @@ function contentOf(node: PageNode): string {
   return text
 }
 
+/** Unlike other unknown things, custom elements are inline unless a stylesheet says otherwise. */
 function isInline({ tagName }: PageNode): boolean {
-  return ['a', 'abbr', 'b', 'code', 'em', 'i', 'mark', 'small', 'span', 'strong', 'sub', 'sup', 'time'].includes(tagName)
+  return INLINE_TAGS.has(tagName) || tagName.includes('-')
 }
 
 function clean(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
-}
-
-function findById(from: PageNode, id: string): PageNode | undefined {
-  return [...descend(rootOf(from))].find((node) => node.attributes.id === id)
 }
 
 /** The document or shadow root an element is in. */
@@ -151,19 +205,19 @@ function documentOf(node: PageNode): PageNode {
   return current
 }
 
-function framesAround(document: PageNode): string[] {
+function framesAround(document: PageNode, lookup: Lookup): string[] {
   const host = document.parent
-  return host ? [...framesAround(documentOf(host)), cssPath(host)] : []
+  return host ? [...framesAround(documentOf(host), lookup), cssPath(host, lookup)] : []
 }
 
 /** A path from the closest element with a stable id. Playwright looks into open shadow roots by itself. */
-function cssPath(node: PageNode): string {
+function cssPath(node: PageNode, lookup: Lookup): string {
   const { id, title } = node.attributes
-  if (id && STABLE_ID.test(id)) return `#${id}`
+  if (id && STABLE_ID.test(id) && lookup.of(node).ids.get(id)?.length === 1) return `#${id}`
   if (node.tagName === 'iframe' && title) return `iframe[title=${JSON.stringify(title)}]`
   const { parent } = node
   if (!parent || parent.type === 'document') return node.tagName
   const twins = [...childrenOf(parent)].filter(({ tagName }) => tagName === node.tagName)
   const step = twins.length > 1 ? `${node.tagName}:nth-of-type(${twins.indexOf(node) + 1})` : node.tagName
-  return parent.type === 'shadow' ? `${cssPath(parent.parent!)} ${step}` : `${cssPath(parent)} > ${step}`
+  return parent.type === 'shadow' ? `${cssPath(parent.parent!, lookup)} ${step}` : `${cssPath(parent, lookup)} > ${step}`
 }

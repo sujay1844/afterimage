@@ -4,7 +4,7 @@ import { childrenOf, descend, type PageNode, type PageUpdate } from './page.ts'
 /** A piece of text and the time it was on the page. */
 export type TextMoment = { nodeId: number; text: string; from: number; to: number }
 
-const INLINE_TAGS = new Set(
+export const INLINE_TAGS = new Set(
   'a abbr b bdi bdo cite code data del dfn em font i ins kbd label mark q s samp slot small span strong sub sup time u var wbr'.split(' '),
 )
 const UNREADABLE_TAGS = new Set(['script', 'style', 'noscript', 'template', 'head', 'svg', 'link', 'option'])
@@ -131,9 +131,12 @@ function isReadable(block: PageNode): boolean {
 }
 
 /** Only sees what the markup says. Elements hidden by a stylesheet still count as readable. */
-export function isUnreadable({ type, tagName, attributes, state }: PageNode): boolean {
-  if (type !== 'element') return false
-  if (UNREADABLE_TAGS.has(tagName) || 'hidden' in attributes) return true
+export function isUnreadable(node: PageNode): boolean {
+  return node.type === 'element' && (UNREADABLE_TAGS.has(node.tagName) || isHidden(node))
+}
+
+export function isHidden({ tagName, attributes, state }: PageNode): boolean {
+  if ('hidden' in attributes) return true
   if (tagName === 'dialog' && !('open' in attributes)) return true
   if ('popover' in attributes && state?.layer !== 'popover') return true
   return /display:\s*none|visibility:\s*hidden/.test(attributes.style ?? '')

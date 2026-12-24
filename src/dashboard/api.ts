@@ -28,7 +28,8 @@ export const api = {
   },
 }
 
-type Loaded<T> = { data?: T; error?: string }
+/** The key is the one the data belongs to. */
+type Loaded<T> = { data?: T; error?: string; key?: string }
 
 /** Loads again whenever the key changes, and keeps showing the old data until the new data is there. */
 export function useLoaded<T>(key: string, load: (signal: AbortSignal) => Promise<T>, refreshEvery?: number): Loaded<T> {
@@ -38,8 +39,8 @@ export function useLoaded<T>(key: string, load: (signal: AbortSignal) => Promise
     const { signal } = controller
     const run = () =>
       load(signal).then(
-        (data) => !signal.aborted && setState({ data }),
-        ({ message }: Error) => !signal.aborted && setState(({ data }) => ({ data, error: message })),
+        (data) => !signal.aborted && setState({ data, key }),
+        ({ message }: Error) => !signal.aborted && setState(({ data, key }) => ({ data, key, error: message })),
       )
     void run()
     const timer = refreshEvery && setInterval(() => document.visibilityState === 'visible' && run(), refreshEvery)

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { Step } from '../engine/steps.ts'
 import type { Player } from '../player/player.ts'
 import type { SessionDetail } from '../shared/protocol.ts'
@@ -35,17 +35,36 @@ export function StepPanel({ player, session }: { player: Player; session: Sessio
     container.scrollTo({ top: item.offsetTop - container.clientHeight / 2, behavior: 'smooth' })
   }, [current, tab])
 
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
+    if (!step) return
+    const names = Object.keys(TABS) as Tab[]
+    const next = (names.indexOf(tab) + step + names.length) % names.length
+    setTab(names[next]!)
+    ;(event.currentTarget.children[next] as HTMLElement).focus()
+  }
+
   return (
     <aside className="panel" aria-label="What happened">
-      <div className="tabs" role="tablist">
+      <div className="tabs" role="tablist" onKeyDown={onKeyDown}>
         {(Object.keys(TABS) as Tab[]).map((value) => (
-          <button key={value} type="button" role="tab" aria-selected={value === tab} onClick={() => setTab(value)}>
+          <button
+            key={value}
+            id={`tab-${value}`}
+            type="button"
+            role="tab"
+            aria-selected={value === tab}
+            aria-controls="happened"
+            tabIndex={value === tab ? 0 : -1}
+            onClick={() => setTab(value)}
+          >
             {TABS[value]}
             {entries && entries[value].length > 0 && <small>{entries[value].length}</small>}
           </button>
         ))}
       </div>
       {error && <p role="alert">This could not be loaded: {error}</p>}
+      <div id="happened" className="tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
       {entries && shown.length === 0 && <p className="empty">{EMPTY[tab]}</p>}
       <ol ref={list} className={tab}>
         {shown.map((entry, index) => (
@@ -66,6 +85,7 @@ export function StepPanel({ player, session }: { player: Player; session: Sessio
           </li>
         ))}
       </ol>
+      </div>
     </aside>
   )
 }
@@ -114,7 +134,9 @@ function toEntry(step: Step): Entry {
     case 'check':
       return { at, icon: 'check', text: `${step.isChecked ? 'Ticked' : 'Unticked'} ${step.label}` }
     case 'select':
-      return { at, icon: 'select', text: `Chose ${step.option}`, detail: step.label }
+      return { at, icon: 'select', text: step.options.length > 0 ? `Chose ${step.options.join(', ')}` : 'Chose nothing', detail: step.label }
+    case 'upload':
+      return { at, icon: 'fill', text: `Chose a file for ${step.label}` }
     case 'press':
       return { at, icon: 'press', text: `Pressed ${step.key}`, detail: step.label }
     case 'console': {

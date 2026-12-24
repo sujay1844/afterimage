@@ -11,6 +11,7 @@ const IDLE_DURATION = 800
 const MAX_FRAME = 250
 /** How far behind a live session is shown, so that uneven delivery does not show. */
 const LIVE_DELAY = 700
+const MAX_CACHED_BLOCKS = 40
 
 export type Recording = {
   from: number
@@ -22,6 +23,8 @@ export type Recording = {
 
 export type PlayerState = {
   status: 'loading' | 'paused' | 'playing' | 'ended'
+  /** Whether it plays, or will as soon as it can. */
+  wantsPlay: boolean
   speed: number
   skipsIdle: boolean
   isSkipping: boolean
@@ -41,7 +44,14 @@ export class Player {
   private readonly pointer = new PointerTrack()
   private readonly listeners = new Set<() => void>()
   private readonly cache = new Map<number, Promise<RecordedEvent[]>>()
-  private current: PlayerState = { status: 'loading', speed: 1, skipsIdle: true, isSkipping: false, error: null }
+  private current: PlayerState = {
+    status: 'loading',
+    wantsPlay: false,
+    speed: 1,
+    skipsIdle: true,
+    isSkipping: false,
+    error: null,
+  }
   private position: number
   /** Loaded events that are still ahead. */
   private queue: RecordedEvent[] = []
@@ -49,6 +59,7 @@ export class Player {
   private nextBlock = 0
   private isFilling = false
   private lastSeek = 0
+  private isSeeking = false
   private frame = 0
   private lastFrame = 0
   private isLive = false
@@ -75,17 +86,21 @@ export class Player {
   }
 
   play(): void {
-    if (this.isDestroyed) return
-    if (this.current.status === 'ended') return void this.seek(this.recording.from).then(() => this.play())
-    this.update({ status: 'playing', error: null })
-    this.lastFrame = performance.now()
-    cancelAnimationFrame(this.frame)
-    this.frame = requestAnimationFrame(this.tick)
+    const { from, to } = this.recording
+    if (this.current.status === 'ended') return void (to > from && this.playFrom(from))
+    this.update({ wantsPlay: true })
+    if (!this.isSeeking) this.start()
+  }
+
+  playFrom(time: number): void {
+    this.update({ wantsPlay: true })
+    void this.seek(time)
   }
 
   pause(): void {
     cancelAnimationFrame(this.frame)
-    if (this.current.status !== 'ended') this.update({ status: 'paused', isSkipping: false })
+    this.update({ wantsPlay: false, isSkipping: false })
+    if (this.current.status === 'playing') this.update({ status: 'paused' })
   }
 
   setSpeed(speed: number): void {
@@ -96,10 +111,13 @@ export class Player {
     this.update({ skipsIdle })
   }
 
-  /** Shows the page as it was at a given time. If another seek starts before this one is done, that one wins. */
-  async seek(time: number): Promise<void> {
+  /**
+   * Shows the page as it was at a given time. If another seek starts before this one is done, that one wins.
+   * Resolves to whether the page is there now.
+   */
+  async seek(time: number): Promise<boolean> {
     const seek = ++this.lastSeek
-    const wasPlaying = this.current.status === 'playing'
+    this.isSeeking = true
     cancelAnimationFrame(this.frame)
 
     const { blocks, from, to } = this.recording
@@ -115,8 +133,12 @@ export class Player {
       (error: Error) => error,
     )
     clearTimeout(slow)
-    if (seek !== this.lastSeek || this.isDestroyed) return
-    if (events instanceof Error) return this.fail(events)
+    if (seek !== this.lastSeek || this.isDestroyed) return false
+    this.isSeeking = false
+    if (events instanceof Error) {
+      this.fail(events)
+      return false
+    }
 
     if (!canContinue) this.pointer.clear()
     this.pointer.add(events)
@@ -128,8 +150,10 @@ export class Player {
     this.stage.movePointer(this.pointer.at(target))
     void this.fill()
 
-    this.update({ status: target >= to ? 'ended' : 'paused', isSkipping: false, error: null })
-    if (wasPlaying && target < to) this.play()
+    if (target >= to) this.update({ status: 'ended', wantsPlay: false, isSkipping: false, error: null })
+    else if (this.current.wantsPlay) this.start()
+    else this.update({ status: 'paused', isSkipping: false, error: null })
+    return true
   }
 
   /** Continues with events as they happen. */
@@ -153,8 +177,17 @@ export class Player {
     this.listeners.clear()
   }
 
+  private start(): void {
+    if (this.isDestroyed) return
+    this.update({ status: 'playing', error: null })
+    this.lastFrame = performance.now()
+    cancelAnimationFrame(this.frame)
+    this.frame = requestAnimationFrame(this.tick)
+  }
+
   private readonly tick = (now: number): void => {
-    const elapsed = Math.min(now - this.lastFrame, MAX_FRAME)
+    // The first frame may have begun before we asked for it.
+    const elapsed = Math.min(Math.max(now - this.lastFrame, 0), MAX_FRAME)
     this.lastFrame = now
     const idle = this.current.skipsIdle && !this.isLive ? this.idleAt(this.position) : undefined
     const speed = idle ? Math.max(this.current.speed, (idle.to - idle.from) / IDLE_DURATION) : this.current.speed
@@ -169,7 +202,9 @@ export class Player {
     this.stage.movePointer(this.pointer.at(this.position))
     void this.fill()
 
-    if (!this.isLive && this.position >= this.recording.to) return this.update({ status: 'ended', isSkipping: false })
+    if (!this.isLive && this.position >= this.recording.to) {
+      return this.update({ status: 'ended', wantsPlay: false, isSkipping: false })
+    }
     this.frame = requestAnimationFrame(this.tick)
   }
 
@@ -191,7 +226,14 @@ export class Player {
   private applyQueue(): void {
     const count = this.queue.findIndex(({ timestamp }) => timestamp > this.position)
     const due = this.queue.splice(0, count === -1 ? this.queue.length : count)
-    for (const event of due) this.stage.apply(event)
+    for (const event of due) {
+      try {
+        this.stage.apply(event)
+      } catch (error) {
+        // One event that makes no sense is no reason to stop showing the others.
+        console.warn('Could not replay', event, error)
+      }
+    }
   }
 
   /** Applies what is due without rendering any of it, and then shows the result. */
@@ -233,7 +275,7 @@ export class Player {
 
   private fail({ message }: Error): void {
     cancelAnimationFrame(this.frame)
-    this.update({ status: 'paused', isSkipping: false, error: message })
+    this.update({ status: 'paused', wantsPlay: false, isSkipping: false, error: message })
   }
 
   private load(ordinal: number): Promise<RecordedEvent[]> {
@@ -241,6 +283,7 @@ export class Player {
     if (cached) return cached
     const loading = this.recording.load(ordinal)
     this.cache.set(ordinal, loading)
+    if (this.cache.size > MAX_CACHED_BLOCKS) this.cache.delete(this.cache.keys().next().value!)
     // A failed download can be tried again.
     loading.catch(() => this.cache.delete(ordinal))
     return loading

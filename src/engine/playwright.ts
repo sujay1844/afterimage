@@ -3,6 +3,17 @@ import type { Step } from './steps.ts'
 
 const MASK = '•'
 
+/** Fields that accept only one format. */
+const EXAMPLES: Record<string, string> = {
+  date: '2030-01-15',
+  time: '12:00',
+  'datetime-local': '2030-01-15T12:00',
+  month: '2030-01',
+  week: '2030-W03',
+  color: '#336699',
+  range: '50',
+}
+
 export type TestOptions = { title: string; source: string }
 
 /** Writes a Playwright test that does what the user did, and fails for as long as the page breaks the way it did. */
@@ -23,6 +34,7 @@ ${failure === -1 ? '' : `// What went wrong there: ${describeProblem(steps[failu
   page.on('response', (response) => {
     if (response.status() >= 500) problems.push(\`\${response.status()} \${response.url()}\`)
   })
+  page.on('dialog', (dialog) => dialog.accept())
 
 ${lines.map((line) => `  ${line}`).join('\n')}
 
@@ -44,7 +56,9 @@ function writeStep(step: Step, before: Step[]): string[] {
     case 'check':
       return [`await ${writeLocator(step.target)}.setChecked(${step.isChecked === true})`]
     case 'select':
-      return [`await ${writeLocator(step.target)}.selectOption(${quote(step.option)})`]
+      return [`await ${writeLocator(step.target)}.selectOption(${writeOptions(step.options)})`]
+    case 'upload':
+      return [`await ${writeLocator(step.target)}.setInputFiles({ name: 'test.txt', mimeType: 'text/plain', buffer: Buffer.from('test') })`]
     case 'press':
       return [`await ${writeLocator(step.target)}.press(${quote(step.key)})`]
     default:
@@ -52,14 +66,19 @@ function writeStep(step: Step, before: Step[]): string[] {
   }
 }
 
-function writeNavigation({ url }: Extract<Step, { kind: 'navigate' }>, before: Step[]): string[] {
+function writeOptions(options: string[]): string {
+  return options.length === 1 ? quote(options[0]!) : `[${options.map(quote).join(', ')}]`
+}
+
+function writeNavigation({ url, back = 0 }: Extract<Step, { kind: 'navigate' }>, before: Step[]): string[] {
   const visits = before.filter((step) => step.kind === 'navigate')
   if (visits.length === 0) return [`await page.goto(${quote(url)})`]
   if (visits.at(-1)!.url === url) return []
   const { pathname, search } = new URL(url)
   // Values that were removed for privacy cannot be compared.
   const address = search.includes('=redacted') ? pathname : pathname + search
-  return [`await expect(page).toHaveURL((url) => (url.pathname + url.search).startsWith(${quote(address)}))`]
+  const goBack = Array.from({ length: back }, () => 'await page.goBack()')
+  return [...goBack, `await expect(page).toHaveURL((url) => (url.pathname + url.search).startsWith(${quote(address)}))`]
 }
 
 export function writeLocator({ frames, index, ...query }: Locator): string {
@@ -77,6 +96,8 @@ function writeQuery(query: Omit<Locator, 'frames' | 'index'>): string {
       return `getByTestId(${quote(value)})`
     case 'label':
       return `getByLabel(${quote(value)}, { exact: true })`
+    case 'placeholder':
+      return `getByPlaceholder(${quote(value)}, { exact: true })`
     case 'css':
       return `locator(${quote(value)})`
   }
@@ -84,6 +105,8 @@ function writeQuery(query: Omit<Locator, 'frames' | 'index'>): string {
 
 /** Something a form is likely to accept. */
 function makeUp({ inputType, label, value }: Extract<Step, { kind: 'fill' }>): string {
+  const [type] = inputType.split(' ')
+  if (type! in EXAMPLES) return EXAMPLES[type!]!
   const hints = `${inputType} ${label}`.toLowerCase()
   if (/e-?mail/.test(hints)) return 'test@example.com'
   if (/cc-number|card number/.test(hints)) return '4242424242424242'
