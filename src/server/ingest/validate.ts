@@ -9,6 +9,9 @@ type Check = (value: unknown) => boolean
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const isNumber: Check = (value) => Number.isFinite(value)
+const isId: Check = (value) => Number.isSafeInteger(value)
+/** The range of dates that JavaScript can represent. */
+const isTime: Check = (value) => isNumber(value) && (value as number) > 0 && (value as number) <= 8.64e15
 const isString: Check = (value) => typeof value === 'string'
 const listOf = (check: Check): Check => (value) => Array.isArray(value) && value.every(check)
 const mapOf = (check: Check): Check => (value) => isObject(value) && Object.values(value).every(check)
@@ -24,15 +27,15 @@ const isState = shape({
   selected: optional(isFlag),
   layer: optional((value) => value === null || value === 'modal' || value === 'popover'),
 })
-const isSheet = shape({ id: isNumber, css: isString })
+const isSheet = shape({ id: isId, css: isString })
 const isOffset: Check = (value) => Array.isArray(value) && value.length === 2 && value.every(isNumber)
 
 const NODE_CHECKS: Record<string, Check> = {
-  text: shape({ id: isNumber, text: isString }),
-  comment: shape({ id: isNumber, text: isString }),
-  doctype: shape({ id: isNumber, name: isString, publicId: isString, systemId: isString }),
+  text: shape({ id: isId, text: isString }),
+  comment: shape({ id: isId, text: isString }),
+  doctype: shape({ id: isId, name: isString, publicId: isString, systemId: isString }),
   element: shape({
-    id: isNumber,
+    id: isId,
     tagName: isString,
     attributes: mapOf(isString),
     childNodes: Array.isArray,
@@ -40,8 +43,8 @@ const NODE_CHECKS: Record<string, Check> = {
     css: optional(isString),
     root: optional(isObject),
   }),
-  document: shape({ id: isNumber, childNodes: Array.isArray, adopted: optional(listOf(isNumber)) }),
-  shadow: shape({ id: isNumber, childNodes: Array.isArray, adopted: optional(listOf(isNumber)) }),
+  document: shape({ id: isId, childNodes: Array.isArray, adopted: optional(listOf(isId)) }),
+  shadow: shape({ id: isId, childNodes: Array.isArray, adopted: optional(listOf(isId)) }),
 }
 
 /** Checks a tree without recursion, so that a deeply nested one cannot exhaust the stack here. */
@@ -64,35 +67,35 @@ const EVENT_CHECKS: Record<EventData['type'], Check> = {
     width: isNumber,
     height: isNumber,
     scroll: mapOf(isOffset),
-    focus: optional(isNumber),
+    focus: optional(isId),
     pointer: optional(isOffset),
   }),
   mutation: shape({
     sheets: optional(listOf(isSheet)),
-    removes: optional(listOf(isNumber)),
+    removes: optional(listOf(isId)),
     adds: optional(
       listOf(
         shape({
-          parentId: isNumber,
-          nextId: nullable(isNumber),
-          node: (value) => isNumber(value) || isTree(value),
+          parentId: isId,
+          nextId: nullable(isId),
+          node: (value) => isId(value) || isTree(value),
         }),
       ),
     ),
-    roots: optional(listOf(shape({ hostId: isNumber, root: isTree }))),
-    attributes: optional(listOf(shape({ id: isNumber, values: mapOf(nullable(isString)) }))),
-    texts: optional(listOf(shape({ id: isNumber, text: isString }))),
+    roots: optional(listOf(shape({ hostId: isId, root: isTree }))),
+    attributes: optional(listOf(shape({ id: isId, values: mapOf(nullable(isString)) }))),
+    texts: optional(listOf(shape({ id: isId, text: isString }))),
     styles: optional(listOf(isSheet)),
-    adopted: optional(listOf(shape({ rootId: isNumber, sheetIds: listOf(isNumber) }))),
+    adopted: optional(listOf(shape({ rootId: isId, sheetIds: listOf(isId) }))),
   }),
-  input: shape({ id: isNumber, state: isState, byUser: optional((value) => value === true) }),
-  rule: shape({ id: isNumber, index: isNumber, rule: nullable(isString) }),
-  scroll: shape({ id: isNumber, x: isNumber, y: isNumber }),
+  input: shape({ id: isId, state: isState, byUser: optional((value) => value === true) }),
+  rule: shape({ id: isId, index: isNumber, rule: nullable(isString) }),
+  scroll: shape({ id: isId, x: isNumber, y: isNumber }),
   resize: shape({ width: isNumber, height: isNumber }),
   mouse: shape({ points: listOf((value) => Array.isArray(value) && value.length === 3 && value.every(isNumber)) }),
-  click: shape({ id: isNumber, x: isNumber, y: isNumber }),
-  focus: shape({ id: nullable(isNumber) }),
-  key: shape({ id: isNumber, key: isString }),
+  click: shape({ id: isId, x: isNumber, y: isNumber }),
+  focus: shape({ id: nullable(isId) }),
+  key: shape({ id: isId, key: isString }),
   navigate: shape({ url: isString, title: isString }),
   console: shape({ level: isString, text: isString }),
   error: shape({ message: isString, stack: optional(isString) }),
@@ -101,7 +104,7 @@ const EVENT_CHECKS: Record<EventData['type'], Check> = {
 
 const isEvent: Check = (value) =>
   isObject(value) &&
-  isNumber(value.timestamp) &&
+  isTime(value.timestamp) &&
   Object.hasOwn(EVENT_CHECKS, String(value.type)) &&
   EVENT_CHECKS[value.type as EventData['type']](value)
 

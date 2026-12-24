@@ -87,6 +87,8 @@ function collect(node: PageNode, enter: (child: PageNode) => boolean): string {
   for (const child of childrenOf(node)) {
     if (child.type === 'text') text += child.text
     else if (child.type !== 'element' || isUnreadable(child)) continue
+    // Neighbouring elements are nearly always separate things, even if only a stylesheet keeps them apart.
+    else if (child.previous?.type === 'element') text += ` ${enter(child) ? collect(child, enter) : ''} `
     else text += enter(child) ? (isBlock(child) ? ` ${collect(child, enter)} ` : collect(child, enter)) : ' '
   }
   return text

@@ -1,64 +1,86 @@
-# Replay from scratch
+# Afterimage
 
-A small session replay engine, written to understand how tools like PostHog and rrweb work. It records a page as a DOM snapshot plus a log of changes, then plays the log back.
+Session replay, written from scratch to find out how tools like PostHog and rrweb work. It records what happens on a web page, plays it back, and lets you search what every visitor saw.
 
-## Run it
+![A session in the player, with its timeline and the story of what the visitor did](docs/session.webp)
 
-Needs Node, pnpm and Google Chrome.
+## Try it
+
+You need Node 26, pnpm and Google Chrome.
 
 ```bash
 pnpm install
-pnpm dev          # playground: use the page on the left, the copy on the right follows
-pnpm test:watch   # tests, in headless Chrome
-pnpm typecheck
 ```
 
-## Roadmap
+```bash
+pnpm start
+```
 
-- [x] 1. Snapshot a page to JSON and rebuild it
-- [x] 2. Record incremental changes
-- [ ] 3. Player with pause, speed and seek
-- [ ] 4. Mask private input before it leaves the browser
-- [ ] 5. Upload, store and serve sessions
-- [ ] 6. Fast seeking in long sessions
+In a second terminal, send five simulated customers through the demo shop:
 
-## Step 1: snapshot and rebuild
+```bash
+pnpm visitors
+```
 
-- `src/mirror.ts` links DOM nodes to ids. Later steps refer to nodes only by id.
-- `src/snapshot.ts` turns a live document into the JSON tree described in `src/types.ts`.
-- `src/rebuild.ts` turns that tree back into a document.
+Then open [localhost:4600](http://localhost:4600). Better still, visit [the shop](http://localhost:4600/shop/) yourself and follow "Watch your own replay" at the bottom.
 
-What makes it more than copying `outerHTML`:
+The shop has [three bugs on purpose](src/shop/bugs.ts). Add `?fixed` to its address to turn them off.
 
-- **Live state.** Typed text, checked boxes and selected options live in DOM properties, not attributes.
-- **CSS.** Linked stylesheets are copied into the recording, so old recordings survive a redeploy. Rules added with `insertRule` are captured too.
-- **URLs.** Relative URLs become absolute, because the replay lives at another address.
-- **Page mode.** The doctype goes through the HTML parser, which is the only way to get quirks or standards mode.
-- **Safety.** Scripts and event handlers are disarmed when rebuilding, because a recording is untrusted input. The real boundary is the player's iframe, sandboxed without `allow-scripts`.
+## What it does
 
-## Step 2: incremental changes
+- **Replays pages, not videos.** Shadow DOM, iframes, constructed stylesheets, dialogs, hover and focus included.
+- **Searches what was on the page.** Look for "payment failed" and jump to the second someone saw it.
+- **Turns a visit into a Playwright test.** It repeats what the visitor did up to the first error. It fails while the bug is there and passes once it is fixed.
+- **Points at trouble.** Errors, failed requests, rage clicks and clicks that did nothing are marked on the timeline.
+- **Shows visits live,** about a second behind.
+- **Masks what people type** before it leaves their browser.
+- **Forgets for good.** Every session has its own encryption key, and deleting the session destroys the key.
 
-- `src/record.ts` watches the page and emits a snapshot followed by events.
-- `src/mutations.ts` reduces a batch of DOM changes to its net effect.
-- `src/apply.ts` applies events to the replayed page.
+[How it works](docs/how-it-works.md) walks through all of it.
 
-The main ideas:
+## Against rrweb
 
-- **Net effect, not history.** `MutationObserver` reports after the DOM has reached its final state. So the records only say which nodes were touched, and the current DOM says where they ended up.
-- **Moves are cheap.** A moved node is sent as an id. Only new nodes are sent in full.
-- **Order matters.** All touched nodes are detached first, then inserted last sibling first, so each node's next sibling is already in place.
-- **Hooks where the browser is silent.** Setting `input.value` or calling `insertRule` from JavaScript fires no event, so the recorder wraps them and restores them when it stops.
-- **Chrome loses some CSS.** It prints `border: 1px solid var(--c); border-bottom: 0` with blank values. The recorder detects this in linked stylesheets and fetches the original file.
+rrweb is the library behind PostHog's replay, and it does more than this project: canvas, video, more browsers, years of odd websites. These numbers cover only what both can do.
 
-Random edits test this: after every batch, the replayed node tree has to equal the live one.
+BENCH
 
-### Not covered yet
+The rest, and how it was measured, is in [bench/results.md](bench/results.md).
 
-- Shadow DOM and `adoptedStyleSheets`. Sites built on web components, such as MDN, replay incorrectly.
-- Stylesheets from another origin without CORS stay as links.
-- `srcset` with relative URLs, nested iframes, canvas, focus and hover.
-- Rules inserted inside `@media` or `@layer`, edits to a rule's `style`, and lost shorthands in `<style>` elements changed by JavaScript.
-- Late images can shift the replay's scroll position. The player has to handle this in step 3.
-- Images and fonts still load from the original site, and CORS can block fonts and CSS masks.
-- `modulepreload` links make the replay download scripts that it never runs.
-- Input masking. Until step 4, recordings contain everything typed, including passwords.
+## Use it on a site
+
+```html
+<script src="http://localhost:4600/recorder/recorder.js"></script>
+<script>
+  Replay.start({ server: 'http://localhost:4600', writeKey: 'demo' }).identify('mira')
+</script>
+```
+
+| Setting | Default | |
+|---|---|---|
+| `PORT`, `HOST` | `4600`, `127.0.0.1` | Where the server listens |
+| `DATA_DIR` | `data` | Recordings and database |
+| `MASTER_KEY` | created in `DATA_DIR` | 32 bytes as base64. Protects the session keys |
+| `WRITE_KEY` | `demo` | Identifies the site that sends recordings |
+| `ALLOWED_HOSTS` | | More host names for the dashboard, separated by commas |
+
+The dashboard has no login. It answers only on this computer until you put one in front of it.
+
+## Tests
+
+```bash
+pnpm test
+```
+
+It runs three groups in headless Chrome and Node. Browser tests cover recording, replaying and the player. Server tests cover the pipeline, including a process killed in the middle of writing. End-to-end tests drive the real thing, and one of them runs an exported Playwright test against a broken and a repaired page.
+
+`pnpm dev` opens a playground with a live page on the left and its replay on the right.
+
+## Known limits
+
+- Images and fonts load from the original site. If it is gone, so are they. Icons and fonts that need the other site's permission stay blank, which you can see on MDN.
+- Canvas, video and WebGL are not recorded.
+- Frames and stylesheets from another origin stay out of reach, unless the stylesheet allows CORS.
+- Not noticed: `adoptedStyleSheets.push()`, edits to a single rule's `style`, relative addresses in `srcset`.
+- Search sees text in the page even if a stylesheet hides it.
+- One server process. Open sessions are kept in memory, so a second process would need to share the work by session.
+- Tested in Chrome only.

@@ -2,7 +2,8 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS sessions (
-    id TEXT PRIMARY KEY,
+    number INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
     user TEXT,
     started_at INTEGER NOT NULL,
     ended_at INTEGER NOT NULL,
@@ -55,24 +56,26 @@ const SCHEMA = `
     PRIMARY KEY (session_id, bucket)
   ) STRICT, WITHOUT ROWID;
 
+  -- Visitors of a site mostly see the same text, so each text is stored and indexed once.
+  CREATE TABLE IF NOT EXISTS texts (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE) STRICT;
   CREATE TABLE IF NOT EXISTS moments (
-    id INTEGER PRIMARY KEY,
-    session_id TEXT NOT NULL,
+    session_number INTEGER NOT NULL,
     node_id INTEGER NOT NULL,
-    text TEXT NOT NULL,
     from_time INTEGER NOT NULL,
-    to_time INTEGER NOT NULL
-  ) STRICT;
-  CREATE UNIQUE INDEX IF NOT EXISTS moments_by_node ON moments (session_id, node_id, from_time);
-  CREATE VIRTUAL TABLE IF NOT EXISTS moments_text USING fts5(
-    text, content='moments', content_rowid='id', tokenize='unicode61 remove_diacritics 2', prefix='2 3'
+    to_time INTEGER NOT NULL,
+    text_id INTEGER NOT NULL,
+    PRIMARY KEY (session_number, node_id, from_time)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS moments_by_text ON moments (text_id);
+  CREATE VIRTUAL TABLE IF NOT EXISTS texts_index USING fts5(
+    text, content='texts', content_rowid='id', tokenize='unicode61 remove_diacritics 2', prefix='2 3'
   );
-  INSERT INTO moments_text (moments_text, rank) VALUES ('secure-delete', 1);
-  CREATE TRIGGER IF NOT EXISTS moments_added AFTER INSERT ON moments BEGIN
-    INSERT INTO moments_text (rowid, text) VALUES (new.id, new.text);
+  INSERT INTO texts_index (texts_index, rank) VALUES ('secure-delete', 1);
+  CREATE TRIGGER IF NOT EXISTS text_added AFTER INSERT ON texts BEGIN
+    INSERT INTO texts_index (rowid, text) VALUES (new.id, new.text);
   END;
-  CREATE TRIGGER IF NOT EXISTS moments_deleted AFTER DELETE ON moments BEGIN
-    INSERT INTO moments_text (moments_text, rowid, text) VALUES ('delete', old.id, old.text);
+  CREATE TRIGGER IF NOT EXISTS text_deleted AFTER DELETE ON texts BEGIN
+    INSERT INTO texts_index (texts_index, rowid, text) VALUES ('delete', old.id, old.text);
   END;
 `
 

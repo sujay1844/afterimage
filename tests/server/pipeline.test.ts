@@ -2,6 +2,7 @@ import { appendFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import { VirtualPage } from '../../src/engine/page.ts'
+import type { SerializedChild } from '../../src/shared/types.ts'
 import { Journal } from '../../src/server/ingest/journal.ts'
 import { at, batch, createFolder, openBackend, readAll, readFiles, SESSION, setText, snapshot, START } from './helpers.ts'
 
@@ -94,6 +95,36 @@ describe('pipeline', () => {
     expect(textAt(await readAll(store))).toBe('b')
   })
 
+  test('stores everyone else when one session is broken, also after a restart', async () => {
+    const folder = await createFolder()
+    const first = openBackend(folder)
+    await first.pipeline.recover()
+    const odd = at(1, { type: 'mutation', adds: [{ parentId: 3, nextId: null, node: { type: 'element', id: 1.5, tagName: 'p', attributes: {}, childNodes: [{ type: 'text', id: 90, text: 'odd' }] } }] })
+    // Every batch nests the page deeper, until it cannot be written down any more.
+    let tree: SerializedChild = { type: 'text', id: 10_000, text: 'deep' }
+    const deepen = (batchIndex: number) => {
+      tree = { type: 'text', id: 10_000 + batchIndex * 1000, text: 'deep' }
+      for (let depth = 1; depth < 900; depth++) {
+        tree = { type: 'element', id: 10_000 + batchIndex * 1000 + depth, tagName: 'b', attributes: {}, childNodes: [tree] }
+      }
+      const parentId = batchIndex === 0 ? 3 : 10_001 + (batchIndex - 1) * 1000
+      return at(40 * (batchIndex + 1), { type: 'mutation', adds: [{ parentId, nextId: null, node: tree }] })
+    }
+    await first.pipeline.receive(batch(1, [at(0, snapshot('a')), odd], 'odd-session'), 'test')
+    await first.pipeline.receive(batch(1, [at(0, snapshot('a'))], 'deep-session'), 'test')
+    for (let index = 0; index < 20; index++) {
+      await first.pipeline.receive(batch(index + 2, [deepen(index)], 'deep-session'), 'test')
+    }
+    await first.pipeline.receive(batch(1, [at(0, snapshot('fine'))]), 'test')
+
+    const second = openBackend(folder)
+    await second.pipeline.recover()
+    for (const { pipeline, store } of [first, second]) {
+      await pipeline.save()
+      expect(await readAll(store)).toHaveLength(1)
+    }
+  })
+
   test('makes checkpoints that match a full replay', async () => {
     const { pipeline, store } = openBackend(await createFolder())
     await pipeline.recover()
@@ -179,8 +210,8 @@ describe('deleting', () => {
     const folder = await createFolder()
     const { pipeline, store } = openBackend(folder)
     await pipeline.recover()
-    await pipeline.receive(batch(1, [at(0, snapshot('zanzibar')), at(5, setText('madagascar'))]), 'test')
-    await pipeline.receive(batch(1, [at(0, snapshot('reykjavik'))], 'session-0002'), 'test')
+    await pipeline.receive(batch(1, [at(0, snapshot('zanzibar')), at(5, setText('madagascar')), at(7, setText('lisbon'))]), 'test')
+    await pipeline.receive(batch(1, [at(0, snapshot('reykjavik')), at(5, setText('lisbon'))], 'session-0002'), 'test')
     await pipeline.save()
     expect(await readFiles(folder)).toContain('zanzibar')
 
@@ -189,7 +220,9 @@ describe('deleting', () => {
     const files = await readFiles(folder)
     expect(files).not.toMatch(/zanzibar|madagascar/)
     expect(files).toContain('reykjavik')
-    expect(await pipeline.receive(batch(3, [at(10, setText('late'))]), 'test')).toEqual({ status: 'deleted' })
-    expect(await readAll(store, 'session-0002')).toHaveLength(1)
+    expect(await pipeline.receive(batch(3, [at(10, setText('late'))]), 'test')).toEqual({ status: 'refused' })
+    expect(await readAll(store, 'session-0002')).toHaveLength(2)
+    // Both sessions showed this text, and only one of them is gone.
+    expect(store.search('lisbon', 10).map(({ sessionId }) => sessionId)).toEqual(['session-0002'])
   })
 })

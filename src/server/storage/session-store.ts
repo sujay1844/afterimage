@@ -23,12 +23,36 @@ export type SessionUpdate = { session: StoredSession; blocks: NewBlock[]; marker
 
 type BlockRow = BlockInfo & { object: string; offset: number }
 
-const SESSION_COLUMNS = `
-  id, user, started_at AS startedAt, ended_at AS endedAt, active_ms AS activeMs, url, title, page_count AS pageCount, user_agent AS userAgent,
-  width, height, event_count AS eventCount, click_count AS clickCount, error_count AS errorCount,
-  rage_count AS rageCount, dead_count AS deadCount, gap_count AS gapCount, last_sequence AS lastSequence`
+const SESSION_FIELDS: Record<Exclude<keyof StoredSession, 'id'>, string> = {
+  user: 'user',
+  startedAt: 'started_at',
+  endedAt: 'ended_at',
+  activeMs: 'active_ms',
+  url: 'url',
+  title: 'title',
+  pageCount: 'page_count',
+  userAgent: 'user_agent',
+  width: 'width',
+  height: 'height',
+  eventCount: 'event_count',
+  clickCount: 'click_count',
+  errorCount: 'error_count',
+  rageCount: 'rage_count',
+  deadCount: 'dead_count',
+  gapCount: 'gap_count',
+  lastSequence: 'last_sequence',
+}
+const FIELDS = Object.entries(SESSION_FIELDS)
+const SESSION_COLUMNS = ['id', ...FIELDS.map(([name, column]) => `${column} AS ${name}`)].join(', ')
+const SAVE_SESSION = `
+  INSERT INTO sessions (id, ${FIELDS.map(([, column]) => column).join(', ')})
+  VALUES (:id, ${FIELDS.map(([name]) => `:${name}`).join(', ')})
+  ON CONFLICT (id) DO UPDATE SET ${FIELDS.map(([, column]) => `${column} = excluded.${column}`).join(', ')}`
+const SESSION_NUMBER = '(SELECT number FROM sessions WHERE id = :id)'
 const STORED_BYTES = '(SELECT coalesce(sum(length), 0) FROM blocks WHERE session_id = sessions.id) AS storedBytes'
 const BLOCK_COLUMNS = 'ordinal, kind, object, offset, length, from_time AS "from", to_time AS "to"'
+
+const MAX_CACHED_TEXTS = 50_000
 
 export const FILTERS = {
   all: 'TRUE',
@@ -43,6 +67,8 @@ export class SessionStore {
   private readonly objects: ObjectStore
   private readonly masterKey: Buffer
   private readonly keys = new Map<string, Buffer>()
+  /** Most text a session shows has been stored for others before. */
+  private readonly textIds = new Map<string, number>()
 
   constructor(database: Database, objects: ObjectStore, masterKey: Buffer) {
     this.database = database
@@ -83,20 +109,28 @@ export class SessionStore {
     const object = `${Date.now()}-${randomUUID()}`
     if (blocks.length > 0) await this.objects.put(object, Buffer.concat(blocks.map(({ data }) => data)))
 
-    this.database.transaction(() => {
-      // A session may have been deleted while the object was being written.
-      for (const update of updates) if (!this.isDeleted(update.session.id)) this.saveUpdate(update)
-      let offset = 0
-      for (const { sessionId, ordinal, kind, from, to, data } of blocks) {
-        if (!this.isDeleted(sessionId)) {
-          this.database.run(
-            `INSERT INTO blocks VALUES (:sessionId, :ordinal, :kind, :object, :offset, :length, :from, :to)`,
-            { sessionId, ordinal, kind, object, offset, length: data.length, from, to },
-          )
-        }
-        offset += data.length
+    try {
+      this.database.transaction(() => this.saveAll(updates, blocks, object))
+    } catch (error) {
+      // The ids that were handed out in a failed transaction do not exist.
+      this.textIds.clear()
+      throw error
+    }
+  }
+
+  /** A session may have been deleted while the object was being written. */
+  private saveAll(updates: SessionUpdate[], blocks: (NewBlock & { sessionId: string })[], object: string): void {
+    for (const update of updates) if (!this.isDeleted(update.session.id)) this.saveUpdate(update)
+    let offset = 0
+    for (const { sessionId, ordinal, kind, from, to, data } of blocks) {
+      if (!this.isDeleted(sessionId)) {
+        this.database.run(
+          `INSERT INTO blocks VALUES (:sessionId, :ordinal, :kind, :object, :offset, :length, :from, :to)`,
+          { sessionId, ordinal, kind, object, offset, length: data.length, from, to },
+        )
       }
-    })
+      offset += data.length
+    }
   }
 
   get(sessionId: string): StoredSession | undefined {
@@ -124,7 +158,7 @@ export class SessionStore {
   lastMoments(sessionId: string): TextMoment[] {
     return this.database.all(
       `SELECT node_id AS nodeId, text, max(from_time) AS "from", to_time AS "to"
-       FROM moments WHERE session_id = :id GROUP BY node_id`,
+       FROM moments JOIN texts ON texts.id = text_id WHERE session_number = ${SESSION_NUMBER} GROUP BY node_id`,
       { id: sessionId },
     )
   }
@@ -164,9 +198,12 @@ export class SessionStore {
     // The words have to appear together and in order. The last one may still be incomplete.
     const phrase = `"${words.join(' ')}" *`
     return this.database.all(
-      `SELECT session_id AS sessionId, node_id AS nodeId, moments.text, from_time AS "from", to_time AS "to"
-       FROM moments_text JOIN moments ON moments.id = moments_text.rowid
-       WHERE moments_text MATCH :phrase ORDER BY from_time DESC LIMIT :limit`,
+      `SELECT sessions.id AS sessionId, node_id AS nodeId, texts.text, from_time AS "from", to_time AS "to"
+       FROM texts_index
+       JOIN texts ON texts.id = texts_index.rowid
+       JOIN moments ON text_id = texts.id
+       JOIN sessions ON number = session_number
+       WHERE texts_index MATCH :phrase ORDER BY from_time DESC LIMIT :limit`,
       { phrase, limit },
     )
   }
@@ -175,10 +212,18 @@ export class SessionStore {
   async delete(sessionId: string): Promise<void> {
     const objects = new Set(this.blocks(sessionId).map(({ object }) => object))
     this.keys.delete(sessionId)
+    this.textIds.clear()
     this.database.transaction(() => {
       this.database.run('INSERT OR IGNORE INTO deleted_sessions VALUES (:id)', { id: sessionId })
       this.database.run('DELETE FROM keys WHERE session_id = :id', { id: sessionId })
-      this.database.run('DELETE FROM moments WHERE session_id = :id', { id: sessionId })
+      const texts = this.database.all<{ id: number }>(
+        `SELECT DISTINCT text_id AS id FROM moments WHERE session_number = ${SESSION_NUMBER}`,
+        { id: sessionId },
+      )
+      this.database.run(`DELETE FROM moments WHERE session_number = ${SESSION_NUMBER}`, { id: sessionId })
+      for (const { id } of texts) {
+        this.database.run('DELETE FROM texts WHERE id = :id AND id NOT IN (SELECT text_id FROM moments WHERE text_id = :id)', { id })
+      }
       this.database.run('DELETE FROM markers WHERE session_id = :id', { id: sessionId })
       this.database.run('DELETE FROM activity WHERE session_id = :id', { id: sessionId })
       this.database.run('DELETE FROM blocks WHERE session_id = :id', { id: sessionId })
@@ -197,22 +242,30 @@ export class SessionStore {
     return this.database.get('SELECT 1 FROM blocks WHERE object = :object LIMIT 1', { object }) !== undefined
   }
 
+  private textId(text: string): number {
+    const known = this.textIds.get(text)
+    if (known !== undefined) return known
+    const { id } =
+      this.database.get<{ id: number }>('SELECT id FROM texts WHERE text = :text', { text }) ??
+      this.database.get<{ id: number }>('INSERT INTO texts (text) VALUES (:text) RETURNING id', { text })!
+    if (this.textIds.size >= MAX_CACHED_TEXTS) this.textIds.clear()
+    this.textIds.set(text, id)
+    return id
+  }
+
   private saveUpdate({ session, markers, moments, activity }: SessionUpdate): void {
-    this.database.run(
-      `INSERT OR REPLACE INTO sessions VALUES (:id, :user, :startedAt, :endedAt, :activeMs, :url, :title, :pageCount, :userAgent,
-        :width, :height, :eventCount, :clickCount, :errorCount, :rageCount, :deadCount, :gapCount, :lastSequence)`,
-      session,
-    )
+    this.database.run(SAVE_SESSION, session)
     const { id: sessionId } = session
     for (const { at, kind, label } of markers) {
       this.database.run('INSERT INTO markers VALUES (:sessionId, :at, :kind, :label)', { sessionId, at, kind, label })
     }
+    if (moments.length === 0 && activity.size === 0) return
+    const { number } = this.database.get<{ number: number }>(`SELECT ${SESSION_NUMBER} AS number`, { id: sessionId })!
     for (const { nodeId, text, from, to } of moments) {
       this.database.run(
-        `INSERT INTO moments (session_id, node_id, text, from_time, to_time)
-         VALUES (:sessionId, :nodeId, :text, :from, :to)
-         ON CONFLICT DO UPDATE SET to_time = excluded.to_time`,
-        { sessionId, nodeId, text, from, to },
+        `INSERT INTO moments VALUES (:number, :nodeId, :from, :to, :textId)
+         ON CONFLICT DO UPDATE SET to_time = excluded.to_time, text_id = excluded.text_id`,
+        { number, nodeId, from, to, textId: this.textId(text) },
       )
     }
     for (const [bucket, count] of activity) {
