@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { pay } from './demo.ts'
 import { createHttpServer } from './http.ts'
 import { Journal } from './ingest/journal.ts'
 import { Pipeline } from './ingest/pipeline.ts'
@@ -26,6 +27,7 @@ const server = createHttpServer({
   pipeline,
   writeKey: WRITE_KEY,
   allowedHosts: ['localhost', '127.0.0.1', '[::1]', ...(ALLOWED_HOSTS?.split(',') ?? [])],
+  routes: [['POST', '/shop/api/pay', pay]],
   folders: { '/': join(dist, 'dashboard'), '/shop': join(dist, 'shop'), '/recorder': join(dist, 'recorder') },
 })
 server.listen(Number(PORT), HOST, () => console.log(`Listening on http://localhost:${PORT}`))

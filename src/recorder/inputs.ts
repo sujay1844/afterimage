@@ -10,10 +10,10 @@ export function watchInputs({ serializer, send, listen }: Recording) {
   const { mirror } = serializer
   const lastValues = new WeakMap<Element, string>()
 
-  const sendState = (element: Element) => {
+  const sendState = (element: Element, byUser?: true) => {
     if (isTag(element, 'select')) {
       // Selecting an option clears the others, unless the select allows several.
-      for (const option of element.multiple ? element.options : element.selectedOptions) sendState(option)
+      for (const option of element.multiple ? element.options : element.selectedOptions) sendState(option, byUser)
       return
     }
     const id = mirror.getId(element)
@@ -22,7 +22,7 @@ export function watchInputs({ serializer, send, listen }: Recording) {
     // Frameworks write the same value back after each keystroke.
     if (state.value !== undefined && lastValues.get(element) === state.value) return
     if (state.value !== undefined) lastValues.set(element, state.value)
-    send({ type: 'input', id, state })
+    send({ type: 'input', id, state, byUser })
   }
 
   return {
@@ -34,10 +34,10 @@ export function watchInputs({ serializer, send, listen }: Recording) {
     },
 
     watchDocument(document: Document, view: View): (() => void)[] {
-      listen(document, 'input', (event) => sendState(event.composedPath()[0] as Element))
+      listen(document, 'input', (event) => sendState(event.composedPath()[0] as Element, true))
       listen(document, 'reset', ({ target }) => {
         // The event fires before the fields are reset.
-        setTimeout(() => Array.from((target as HTMLFormElement).elements, sendState))
+        setTimeout(() => Array.from((target as HTMLFormElement).elements, (element) => sendState(element)))
       })
       listen(document, 'focusin', (event) => {
         const id = mirror.getId(event.composedPath()[0] as Node)
@@ -53,13 +53,14 @@ export function watchInputs({ serializer, send, listen }: Recording) {
       })
 
       // Setting a property from JavaScript fires no event.
+      const onSet = (element: Element) => sendState(element)
       return [
-        hookSetter(view.HTMLInputElement.prototype, 'value', sendState),
-        hookSetter(view.HTMLInputElement.prototype, 'checked', sendState),
-        hookSetter(view.HTMLTextAreaElement.prototype, 'value', sendState),
-        hookSetter(view.HTMLSelectElement.prototype, 'value', sendState),
-        hookSetter(view.HTMLSelectElement.prototype, 'selectedIndex', sendState),
-        hookSetter(view.HTMLOptionElement.prototype, 'selected', sendState),
+        hookSetter(view.HTMLInputElement.prototype, 'value', onSet),
+        hookSetter(view.HTMLInputElement.prototype, 'checked', onSet),
+        hookSetter(view.HTMLTextAreaElement.prototype, 'value', onSet),
+        hookSetter(view.HTMLSelectElement.prototype, 'value', onSet),
+        hookSetter(view.HTMLSelectElement.prototype, 'selectedIndex', onSet),
+        hookSetter(view.HTMLOptionElement.prototype, 'selected', onSet),
       ]
     },
   }

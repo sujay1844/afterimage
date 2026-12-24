@@ -98,7 +98,8 @@ export type PageSnapshot = {
 export type PageEvent =
   | ({ type: 'snapshot' } & PageSnapshot)
   | ({ type: 'mutation' } & DomChanges)
-  | { type: 'input'; id: number; state: ElementState }
+  /** byUser is missing when the page's own code changed the field. */
+  | { type: 'input'; id: number; state: ElementState; byUser?: true }
   /** Inserts a CSS rule, or deletes the one at this index when rule is null. */
   | { type: 'rule'; id: number; index: number; rule: string | null }
   | { type: 'scroll'; id: number; x: number; y: number }

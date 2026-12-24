@@ -3,6 +3,9 @@ import { stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, join, normalize } from 'node:path'
 import { gunzipSync, zstdDecompressSync } from 'node:zlib'
+import { VirtualPage } from '../engine/page.ts'
+import { toPlaywrightTest } from '../engine/playwright.ts'
+import { StepReader } from '../engine/steps.ts'
 import type { IngestReply, LiveMessage, Period, SearchResult, SessionDetail, SessionSummary } from '../shared/protocol.ts'
 import { ACTIVITY_BUCKET, type Watcher } from './ingest/session.ts'
 import type { Pipeline } from './ingest/pipeline.ts'
@@ -50,6 +53,8 @@ export type ServerOptions = {
   allowedHosts: string[]
   /** Built files, by the URL path they are served under. */
   folders: Record<string, string>
+  /** Extra endpoints, for the demo shop. */
+  routes?: [method: string, pathname: string, handler: Handler][]
 }
 
 class HttpError extends Error {
@@ -62,18 +67,21 @@ class HttpError extends Error {
 }
 
 type Params = Record<string, string | undefined>
-type Handler = (request: IncomingMessage, response: ServerResponse, params: Params, url: URL) => Promise<void> | void
+export type Handler = (request: IncomingMessage, response: ServerResponse, params: Params, url: URL) => Promise<void> | void
 
 export function createHttpServer(options: ServerOptions): Server {
   const { store, pipeline } = options
-  const routes: [method: string, pattern: URLPattern, handler: Handler][] = [
+  const routes: (readonly [method: string, pattern: URLPattern, handler: Handler])[] = [
     ['POST', new URLPattern({ pathname: '/ingest' }), ingest],
     ['GET', new URLPattern({ pathname: '/api/sessions' }), listSessions],
     ['GET', new URLPattern({ pathname: '/api/sessions/:id' }), getSession],
     ['DELETE', new URLPattern({ pathname: '/api/sessions/:id' }), deleteSession],
     ['GET', new URLPattern({ pathname: '/api/sessions/:id/blocks/:ordinal' }), getBlock],
     ['GET', new URLPattern({ pathname: '/api/sessions/:id/live' }), watchSession],
+    ['GET', new URLPattern({ pathname: '/api/sessions/:id/steps' }), getSteps],
+    ['GET', new URLPattern({ pathname: '/api/sessions/:id/test' }), getTest],
     ['GET', new URLPattern({ pathname: '/api/search' }), search],
+    ...(options.routes ?? []).map(([method, pathname, handler]) => [method, new URLPattern({ pathname }), handler] as const),
   ]
 
   return createServer(async (request, response) => {
@@ -165,6 +173,34 @@ export function createHttpServer(options: ServerOptions): Server {
     else response.writeHead(200, headers).end(zstdDecompressSync(data))
   }
 
+  async function getSteps(_request: IncomingMessage, response: ServerResponse, { id = '' }: Params) {
+    sendJson(response, (await readSession(id)).steps)
+  }
+
+  async function getTest(request: IncomingMessage, response: ServerResponse, { id = '' }: Params, url: URL) {
+    const { session, steps } = await readSession(id)
+    const until = Number(url.searchParams.get('until')) || undefined
+    const source = `http://${request.headers.host}/sessions/${id}`
+    const test = toPlaywrightTest(steps, { title: session.title || 'Recorded session', source, until })
+    response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end(test)
+  }
+
+  async function readSession(id: string) {
+    if (pipeline.isActive(id)) await pipeline.save()
+    const session = store.get(id)
+    if (!session) throw new HttpError(404, 'No such session')
+    const page = new VirtualPage()
+    const reader = new StepReader(page)
+    for (const block of store.blocks(id)) {
+      if (block.kind !== 'events') continue
+      for (const event of await store.readEvents(id, block)) {
+        page.apply(event)
+        reader.read(event)
+      }
+    }
+    return { session, steps: reader.steps }
+  }
+
   /** Streams the page as it is now, followed by every event as it arrives. */
   async function watchSession(request: IncomingMessage, response: ServerResponse, { id = '' }: Params) {
     const session = await pipeline.active(id)
@@ -221,7 +257,7 @@ export function createHttpServer(options: ServerOptions): Server {
   }
 }
 
-async function readJson(request: IncomingMessage): Promise<unknown> {
+export async function readJson(request: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = []
   let length = 0
   for await (const chunk of request as AsyncIterable<Buffer>) {
@@ -256,7 +292,7 @@ function findIdle(activity: { bucket: number }[], { startedAt, endedAt }: Sessio
     .filter(({ from, to }) => to - from >= MIN_IDLE)
 }
 
-function sendJson(response: ServerResponse, value: unknown, status = 200): void {
+export function sendJson(response: ServerResponse, value: unknown, status = 200): void {
   response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
   response.end(JSON.stringify(value))
 }

@@ -79,7 +79,7 @@ const EVENT_CHECKS: Record<EventData['type'], Check> = {
     styles: optional(listOf(isSheet)),
     adopted: optional(listOf(shape({ rootId: isNumber, sheetIds: listOf(isNumber) }))),
   }),
-  input: shape({ id: isNumber, state: isState }),
+  input: shape({ id: isNumber, state: isState, byUser: optional((value) => value === true) }),
   rule: shape({ id: isNumber, index: isNumber, rule: nullable(isString) }),
   scroll: shape({ id: isNumber, x: isNumber, y: isNumber }),
   resize: shape({ width: isNumber, height: isNumber }),
