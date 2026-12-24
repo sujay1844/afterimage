@@ -20,6 +20,7 @@ const nullable = (check: Check): Check => (value) => value === null || check(val
 const shape = (checks: Record<string, Check>): Check => (value) =>
   isObject(value) && Object.entries(checks).every(([name, check]) => check(value[name]))
 
+const isTrueOrMissing = optional((value) => value === true)
 const isFlag: Check = (value) => typeof value === 'boolean'
 const isState = shape({
   value: optional(isString),
@@ -92,15 +93,15 @@ const EVENT_CHECKS: Record<EventData['type'], Check> = {
     styles: optional(listOf(isSheet)),
     adopted: optional(listOf(shape({ rootId: isId, sheetIds: listOf(isId) }))),
   }),
-  input: shape({ id: isId, state: isState, byUser: optional((value) => value === true) }),
+  input: shape({ id: isId, state: isState, byUser: isTrueOrMissing }),
   rule: shape({ id: isId, index: isNumber, rule: nullable(isString) }),
   scroll: shape({ id: isId, x: isNumber, y: isNumber }),
   resize: shape({ width: isNumber, height: isNumber }),
   mouse: shape({ points: listOf((value) => Array.isArray(value) && value.length === 3 && value.every(isNumber)) }),
-  click: shape({ id: isId, x: isNumber, y: isNumber }),
+  click: shape({ id: isId, x: isNumber, y: isNumber, byPage: isTrueOrMissing }),
   focus: shape({ id: nullable(isId) }),
   key: shape({ id: isId, key: isString }),
-  navigate: shape({ url: isString, title: isString }),
+  navigate: shape({ url: isString, title: isString, back: optional((value) => isId(value) && (value as number) > 0 && (value as number) < 50) }),
   console: shape({ level: isString, text: isString }),
   error: shape({ message: isString, stack: optional(isString) }),
   request: shape({ method: isString, url: isString, status: isNumber, duration: isNumber }),
@@ -121,7 +122,7 @@ export function isBatch(value: unknown): value is Batch {
     Number.isSafeInteger(value.sequence) &&
     (value.sequence as number) > 0 &&
     optional((user) => typeof user === 'string' && user.length <= MAX_USER_LENGTH)(value.user) &&
-    optional((isLeaving) => isLeaving === true)(value.isLeaving) &&
+    isTrueOrMissing(value.isLeaving) &&
     listOf(isEvent)(value.events)
   )
 }

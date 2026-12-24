@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { VirtualPage } from '../src/engine/page.ts'
 import { mirrorPage, openPage, outline, wait } from './helpers.ts'
 
 const colorOf = (element: Element) => element.ownerDocument.defaultView!.getComputedStyle(element).color
@@ -63,7 +64,10 @@ describe('constructed stylesheets', () => {
     expect(copies().map(colorOf)).toEqual(['rgb(1, 1, 1)', 'rgb(1, 1, 1)'])
     expect(JSON.stringify(events).match(/rgb\(1, 1, 1\)/g)).toHaveLength(1)
 
+    for (let i = 0; i < 100; i++) sheet.insertRule('b { color: red }')
     sheet.replaceSync('p { color: rgb(2, 2, 2) }')
+    await wait()
+    expect(events).toHaveLength(2)
     expect(copies().map(colorOf)).toEqual(['rgb(2, 2, 2)', 'rgb(2, 2, 2)'])
 
     root.adoptedStyleSheets = []
@@ -82,6 +86,35 @@ describe('constructed stylesheets', () => {
 })
 
 describe('frames', () => {
+  test('forgets a removed frame together with its page', async () => {
+    const { source, target, events } = mirrorPage('<!DOCTYPE html><main></main>')
+    const main = source.querySelector('main')!
+    const page = new VirtualPage()
+    for (let round = 0; round < 3; round++) {
+      main.innerHTML = '<iframe></iframe>'
+      await wait(30)
+      main.querySelector('iframe')!.contentDocument!.body.innerHTML = '<p>in</p>'.repeat(20)
+      await wait(30)
+      expect(target.querySelector('iframe')!.contentDocument!.querySelectorAll('p')).toHaveLength(20)
+      main.innerHTML = ''
+      await wait(30)
+    }
+    events.forEach((event) => page.apply(event))
+    expect(page.size).toBeLessThan(10)
+  })
+
+  test('empties a frame that goes to another site', async () => {
+    const { source, target } = mirrorPage('<!DOCTYPE html><iframe srcdoc="<p>mine</p>"></iframe>')
+    const frame = source.querySelector('iframe')!
+    await wait(100)
+    expect(target.querySelector('iframe')!.contentDocument!.body?.textContent).toBe('mine')
+    frame.removeAttribute('srcdoc')
+    frame.src = 'data:text/html,<p>theirs</p>'
+    await new Promise((resolve) => (frame.onload = resolve))
+    await wait(30)
+    expect(target.querySelector('iframe')!.contentDocument!.documentElement).toBeNull()
+  })
+
   test('follows a same-origin frame, its changes, moves and reloads', async () => {
     const { source, target } = mirrorPage('<!DOCTYPE html><main></main><aside></aside>')
     const frame = source.createElement('iframe')

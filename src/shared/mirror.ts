@@ -12,6 +12,10 @@ export class Mirror {
     return this.nodes.get(id)
   }
 
+  entries(): IterableIterator<[id: number, node: Node]> {
+    return this.nodes.entries()
+  }
+
   /** Returns the node's id, assigning the next free one if the node is new. */
   ensureId(node: Node): number {
     const existing = this.getId(node)

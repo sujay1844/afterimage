@@ -83,7 +83,7 @@ function applyCss(element: Element, css: string, { mirror }: PageBuilder): void 
 
   // A linked stylesheet that finished loading becomes a <style>, like the ones in a snapshot.
   const style = element.ownerDocument.createElement('style')
-  for (const { name, value } of element.attributes) style.setAttribute(name, value)
+  for (const { name, value } of element.attributes) writeAttribute(style, name, value)
   style.append(rewriteCss(css))
   mirror.set(style, mirror.getId(element)!)
   element.replaceWith(style)

@@ -21,7 +21,8 @@ export function watchPointer({ serializer, send, listen, every, source }: Record
       })
       listen<MouseEvent>(document, 'click', (event) => {
         const id = serializer.mirror.getId(event.composedPath()[0] as Node)
-        if (id !== undefined) send({ type: 'click', id, ...toPagePoint(event, source) })
+        const byPage = event.isTrusted ? undefined : true
+        if (id !== undefined) send({ type: 'click', id, ...toPagePoint(event, source), byPage })
       })
     },
   }

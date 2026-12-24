@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'vitest'
+import { VirtualPage } from '../src/engine/page.ts'
+import { PageBuilder } from '../src/replayer/rebuild.ts'
+import { Mirror } from '../src/shared/mirror.ts'
 import { mirrorPage, openPage, outline, wait } from './helpers.ts'
 import { createRandom, editRandomly } from './random.ts'
 
+const LINKED = new URL('./fixtures/linked.css', import.meta.url).href
 const LIST = '<!DOCTYPE html><ul><li id="a">A</li><li id="b">B</li><li id="c">C</li></ul>'
 
 describe('DOM changes', () => {
@@ -159,20 +163,67 @@ describe('form fields', () => {
       expect(readForm(target), `step ${index}`).toEqual(readForm(source))
     }
   })
+
+  test('follows a select without a choice, and text set as the content of a textarea', async () => {
+    const { source, target, events } = mirrorPage('<!DOCTYPE html><select><option>a<option>b</select><textarea></textarea>')
+    const select = source.querySelector('select')!
+    select.selectedIndex = -1
+    source.querySelector('textarea')!.textContent = 'note'
+    await wait()
+    expect(target.querySelector('select')!.selectedIndex).toBe(-1)
+    expect(target.querySelector('textarea')!.value).toBe('note')
+    expect(mirrorPage(source).target.querySelector('select')!.selectedIndex).toBe(-1)
+
+    select.value = 'b'
+    source.querySelector('textarea')!.setRangeText('foot', 0, 0)
+    expect(target.querySelector('select')!.value).toBe('b')
+    expect(target.querySelector('textarea')!.value).toBe('footnote')
+    const page = new VirtualPage()
+    events.forEach((event) => page.apply(event))
+    expect(JSON.stringify(page.snapshot())).not.toContain('"tagName":"select","attributes":{},"childNodes":[],"state"')
+  })
 })
 
 describe('stylesheets', () => {
   const colorOf = (page: Document) => page.defaultView!.getComputedStyle(page.querySelector('p')!).color
   const PAGE = '<!DOCTYPE html><style>p { color: rgb(1, 1, 1) }</style><p>hi</p>'
 
-  test('follows rules inserted and deleted from JavaScript', () => {
+  test('follows rules inserted and deleted from JavaScript', async () => {
     const { source, target } = mirrorPage(PAGE)
     const sheet = source.querySelector('style')!.sheet!
     sheet.insertRule('p { color: rgb(2, 2, 2) }', 1)
+    await wait()
     expect(colorOf(target)).toBe('rgb(2, 2, 2)')
 
     sheet.deleteRule(1)
     expect(colorOf(target)).toBe('rgb(1, 1, 1)')
+  })
+
+  test('counts rules like the browser, which drops those it does not know', async () => {
+    const { source, events } = mirrorPage(
+      '<!DOCTYPE html><style>p { color: red } i::-moz-focus-inner { top: 0 } p { color: rgb(1, 1, 1) }</style><p>hi</p>',
+    )
+    const sheet = source.querySelector('style')!.sheet!
+    sheet.insertRule('b { color: red }', 2)
+    await wait()
+    sheet.deleteRule(1)
+    const target = openPage()
+    const page = new VirtualPage()
+    events.forEach((event) => page.apply(event))
+    new PageBuilder(target, new Mirror()).rebuild(JSON.parse(JSON.stringify(page.snapshot()!.document)))
+    expect(colorOf(target)).toBe(colorOf(source))
+  })
+
+  test('follows a stylesheet that is turned off and on', async () => {
+    const page = openPage(`<!DOCTYPE html><link rel="stylesheet" media="screen" href="${LINKED}"><p>hi</p>`)
+    const link = page.querySelector('link')!
+    await new Promise((resolve) => (link.onload = resolve))
+    const { target } = mirrorPage(page)
+    for (const isDisabled of [true, false]) {
+      link.disabled = isDisabled
+      await wait(100)
+      expect(target.querySelector('style')!.media).toBe(isDisabled ? 'not all' : 'screen')
+    }
   })
 
   test('follows new style text, new style elements and moved ones', async () => {
@@ -247,6 +298,38 @@ describe('scroll, pointer and stopping', () => {
     const moves = events.filter((event) => event.type === 'mouse')
     expect(moves).toHaveLength(1)
     expect(moves[0]!.points.length).toBeLessThan(10)
+  })
+
+  test('keeps scroll positions and focus from before the recording, also in shadow roots', () => {
+    const page = openPage('<!DOCTYPE html><div></div>')
+    const root = page.querySelector('div')!.attachShadow({ mode: 'open' })
+    root.innerHTML = '<input><p style="height: 50px; overflow: auto"><b style="display: block; height: 900px"></b></p>'
+    root.querySelector('p')!.scrollTop = 80
+    root.querySelector('input')!.focus()
+    const { target, events } = mirrorPage(page)
+    expect(target.querySelector('div')!.shadowRoot!.querySelector('p')!.scrollTop).toBe(80)
+    expect(events[0]).toMatchObject({ type: 'snapshot', focus: expect.any(Number) })
+  })
+
+  test('leaves the patches of other tools in place, and sends nothing after stopping', async () => {
+    const { source, events, stop } = mirrorPage('<!DOCTYPE html><input>', { signals: true })
+    const view = source.defaultView!
+    const input = source.querySelector('input')!
+    const { fetch } = view
+    const patched = (...args: Parameters<typeof fetch>) => fetch(...args)
+    view.fetch = patched
+    // React keeps the setter it finds when a field is created.
+    const { set } = Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')!
+    void view.fetch(LINKED)
+    stop()
+
+    const sent = events.length
+    set!.call(input, 'later')
+    await view.fetch(LINKED)
+    await wait()
+    expect(events).toHaveLength(sent)
+    expect(view.fetch).toBe(patched)
+    expect(Object.hasOwn(view.history, 'pushState')).toBe(false)
   })
 
   test('sends pending changes when stopped, then leaves the page alone', async () => {

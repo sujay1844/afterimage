@@ -26,6 +26,8 @@ export type PageNode = {
   text: string
   state?: ElementState
   css?: string
+  /** The rules in css, once they are being changed one by one. */
+  rules?: string[]
   root: PageNode | null
   adopted?: number[]
   doctype?: { name: string; publicId: string; systemId: string }
@@ -130,6 +132,8 @@ export class VirtualPage {
     for (const node of detached) {
       if (node.parent) changed.add(node.parent)
       detach(node)
+      // Browsers forget where a moved element was scrolled to.
+      for (const { id } of descend(node)) this.scroll.delete(id)
     }
     for (const { parentId, nextId, node } of changes.adds ?? []) {
       const parent = this.nodes.get(parentId)
@@ -186,6 +190,7 @@ export class VirtualPage {
     for (const child of childrenOf(node)) this.forget(child)
     node.first = node.last = null
     node.css = css
+    node.rules = undefined
   }
 
   private isAttached(node: PageNode): boolean {
@@ -316,20 +321,26 @@ function setState(node: PageNode, state: ElementState): void {
 
 /** Selecting an option or radio button clears the others in its group. */
 function clearOthers(node: PageNode, key: 'selected' | 'checked', isGroup: (node: PageNode) => boolean): void {
-  let group = node.parent
-  while (group && !isGroup(group)) group = group.parent
+  const group = groupOf(node, isGroup)
   if (!group || 'multiple' in group.attributes) return
+  // Something is selected now.
+  if (key === 'selected') group.state = undefined
   for (const other of descend(group)) {
     const isPeer = other.tagName === node.tagName && other.attributes.name === node.attributes.name
-    if (isPeer && other.state?.[key]) other.state = { ...other.state, [key]: false }
+    if (isPeer && other.state?.[key] && groupOf(other, isGroup) === group) other.state = { ...other.state, [key]: false }
   }
 }
 
+function groupOf(node: PageNode, isGroup: (node: PageNode) => boolean): PageNode | null {
+  let group = node.parent
+  while (group && !isGroup(group)) group = group.parent
+  return group
+}
+
 function changeRule(node: PageNode, index: number, rule: string | null): void {
-  const rules = splitRules(node.css ?? Array.from(childrenOf(node), ({ text }) => text).join(''))
-  if (rule === null) rules.splice(index, 1)
-  else rules.splice(index, 0, rule)
-  node.css = rules.join('\n')
+  node.rules ??= splitRules(node.css ?? Array.from(childrenOf(node), ({ text }) => text).join(''))
+  if (rule === null) node.rules.splice(index, 1)
+  else node.rules.splice(index, 0, rule)
 }
 
 function serializeRoot(node: PageNode): SerializedRoot {
@@ -361,7 +372,7 @@ function serializeElement(node: PageNode): SerializedElement {
     attributes: { ...node.attributes },
     childNodes: Array.from(childrenOf(node), serializeChild),
     state: node.state,
-    css: node.css,
+    css: node.rules?.join('\n') ?? node.css,
     root: node.root ? serializeRoot(node.root) : undefined,
   }
 }

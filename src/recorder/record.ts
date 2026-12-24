@@ -54,7 +54,10 @@ export function record(
     get pending() {
       return pending
     },
-    send: (event) => emit({ ...event, timestamp: Date.now() }),
+    send(event) {
+      // Requests that are still running, and references to our hooks that the page has kept, outlive the recording.
+      if (!controller.signal.aborted) emit({ ...event, timestamp: Date.now() })
+    },
     scheduleFlush() {
       if (isFlushScheduled) return
       isFlushScheduled = true
@@ -79,7 +82,7 @@ export function record(
   const stylesheets = watchStylesheets(recording)
   const pointer = watchPointer(recording)
   const scrolled = new Set<Node>()
-  const frameDocuments = new WeakMap<Element, Document>()
+  const listened = new WeakSet<Root>()
 
   serializer.onRoot = watchRoot
   recording.send({ type: 'snapshot', ...takeSnapshot() })
@@ -122,18 +125,25 @@ export function record(
   function takeSnapshot(): PageSnapshot {
     const scroll: PageSnapshot['scroll'] = {}
     const document = serializer.document(source)
-    if (source.scrollingElement && isScrolled(source.scrollingElement)) {
-      scroll[document.id] = offsetOf(source.scrollingElement)
+    for (const [id, node] of serializer.mirror.entries()) {
+      const element = scrollerOf(node)
+      if (element && isScrolled(element)) scroll[id] = offsetOf(element)
     }
-    for (const element of source.querySelectorAll('body *')) {
-      const id = isScrolled(element) ? serializer.mirror.getId(element) : undefined
-      if (id !== undefined) scroll[id] = offsetOf(element)
-    }
-    return { document, sheets: serializer.takeNewSheets(), width: view.innerWidth, height: view.innerHeight, scroll }
+    const { innerWidth: width, innerHeight: height } = view
+    return { document, sheets: serializer.takeSheets(), width, height, scroll, focus: focusedId() }
+  }
+
+  function focusedId(): number | undefined {
+    let focused = source.activeElement
+    while (focused && serializer.rootOf(focused)?.activeElement) focused = serializer.rootOf(focused)!.activeElement
+    return focused && focused !== source.body ? serializer.mirror.getId(focused) : undefined
   }
 
   function watchRoot(root: Root) {
     observer.observe(root, { subtree: true, childList: true, attributes: true, characterData: true })
+    if (isDocument(root)) watchDocument(root)
+    if (listened.has(root)) return
+    listened.add(root)
     // These events stay inside their shadow root, so every root needs its own listeners.
     recording.listen(root, 'scroll', ({ target }) => scrolled.add(target as Node))
     recording.listen(root, 'load', ({ target }) => {
@@ -141,7 +151,6 @@ export function record(
       if (isTag(target as Element, 'iframe')) onFrameLoad(target as Element)
       if (isTag(target as Element, 'link')) stylesheets.onLoad(target as HTMLLinkElement)
     })
-    if (isDocument(root)) watchDocument(root)
   }
 
   function watchDocument(document: Document) {
@@ -151,8 +160,9 @@ export function record(
       ...inputs.watchDocument(document, documentView),
       ...stylesheets.watchDocument(documentView),
     ])
-    pointer.watchDocument(document)
+    if (!listened.has(document)) pointer.watchDocument(document)
     if (document !== source) return
+    recording.listen(document, 'DOMContentLoaded', addParsedRoots)
     let { innerWidth: width, innerHeight: height } = view
     recording.listen(view, 'resize', () => {
       // Chrome also fires this for new frames whose size has not changed.
@@ -163,23 +173,43 @@ export function record(
     })
   }
 
+  /** The parser can add a shadow root to an element that has been sent already, and tells nobody. */
+  function addParsedRoots() {
+    for (const [, node] of serializer.mirror.entries()) {
+      const root = isElement(node) && node.shadowRoot
+      if (root && serializer.mirror.getId(root) === undefined) pending.hosts.add(node)
+    }
+    recording.scheduleFlush()
+  }
+
   function onFrameLoad(frame: Element) {
     const document = frameDocument(frame)
-    const previous = frameDocuments.get(frame)
+    const previous = serializer.frameDocument(frame)
     if (previous && previous !== document) serializer.forget(previous, onForget)
+    const hostId = serializer.mirror.getId(frame)
+    if (!document && previous && hostId !== undefined) {
+      // The frame now shows a page from somewhere else, which we cannot see.
+      const id = serializer.mirror.ensureId(new Document())
+      recording.send({ type: 'mutation', roots: [{ hostId, root: { type: 'document', id, childNodes: [] } }] })
+    }
     if (!document || serializer.mirror.getId(document) !== undefined) return
-    frameDocuments.set(frame, document)
     pending.hosts.add(frame)
     recording.scheduleFlush()
   }
 
   function sendScroll(node: Node) {
     const id = serializer.mirror.getId(node)
-    const element = isDocument(node) ? node.scrollingElement : (node as Element)
+    const element = scrollerOf(node)
     if (id === undefined || !element) return
     const [x, y] = offsetOf(element)
     recording.send({ type: 'scroll', id, x, y })
   }
+}
+
+/** The scroll position of a page belongs to its document, not to the element that happens to have it. */
+function scrollerOf(node: Node): Element | null {
+  if (isDocument(node)) return node.scrollingElement
+  return isElement(node) && node !== node.ownerDocument.scrollingElement ? node : null
 }
 
 function isScrolled(element: Element): boolean {

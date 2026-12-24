@@ -1,5 +1,5 @@
 import { isElement, isTag } from '../shared/dom.ts'
-import { hookSetter } from './hooks.ts'
+import { hookAfter, hookSetter } from './hooks.ts'
 import type { Recording, View } from './record.ts'
 
 const STATE_ATTRIBUTES = new Set(['value', 'checked', 'selected', 'open'])
@@ -7,15 +7,16 @@ const STATE_ATTRIBUTES = new Set(['value', 'checked', 'selected', 'open'])
 const ACTION_KEYS = new Set(['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 
 export function watchInputs({ serializer, send, listen }: Recording) {
-  const { mirror } = serializer
+  const { mirror, privacy } = serializer
   const lastValues = new WeakMap<Element, string>()
 
   const sendState = (element: Element, byUser?: true) => {
     if (isTag(element, 'select')) {
       // Selecting an option clears the others, unless the select allows several.
       for (const option of element.multiple ? element.options : element.selectedOptions) sendState(option, byUser)
-      return
+      if (element.multiple || element.selectedIndex !== -1) return
     }
+    if (privacy.isBlocked(element) || privacy.isInsideBlock(element)) return
     const id = mirror.getId(element)
     const state = id === undefined ? undefined : serializer.state(element)
     if (id === undefined || !state) return
@@ -30,6 +31,8 @@ export function watchInputs({ serializer, send, listen }: Recording) {
     afterMutations(records: MutationRecord[]) {
       for (const { attributeName, target } of records) {
         if (attributeName && STATE_ATTRIBUTES.has(attributeName)) sendState(target as Element)
+        const element = isElement(target) ? target : target.parentElement
+        if (!attributeName && element && isTag(element, 'textarea')) sendState(element)
       }
     },
 
@@ -50,19 +53,26 @@ export function watchInputs({ serializer, send, listen }: Recording) {
       })
       listen<KeyboardEvent>(document, 'keydown', (event) => {
         const target = event.composedPath()[0] as Node
-        const id = isElement(target) && ACTION_KEYS.has(event.key) ? mirror.getId(target) : undefined
+        // Enter also confirms a suggestion of the keyboard, and Shift+Enter starts a new line.
+        const isAction = ACTION_KEYS.has(event.key) && !event.isComposing && !(event.key === 'Enter' && event.shiftKey)
+        const id = isElement(target) && isAction ? mirror.getId(target) : undefined
         if (id !== undefined) send({ type: 'key', id, key: event.key })
       })
 
       // Setting a property from JavaScript fires no event.
       const onSet = (element: Element) => sendState(element)
+      const { HTMLInputElement, HTMLTextAreaElement } = view
       return [
-        hookSetter(view.HTMLInputElement.prototype, 'value', onSet),
-        hookSetter(view.HTMLInputElement.prototype, 'checked', onSet),
-        hookSetter(view.HTMLTextAreaElement.prototype, 'value', onSet),
+        hookSetter(HTMLInputElement.prototype, 'value', onSet),
+        hookSetter(HTMLInputElement.prototype, 'checked', onSet),
+        hookSetter(HTMLTextAreaElement.prototype, 'value', onSet),
         hookSetter(view.HTMLSelectElement.prototype, 'value', onSet),
         hookSetter(view.HTMLSelectElement.prototype, 'selectedIndex', onSet),
         hookSetter(view.HTMLOptionElement.prototype, 'selected', onSet),
+        hookAfter(HTMLInputElement.prototype, 'setRangeText', onSet),
+        hookAfter(HTMLInputElement.prototype, 'stepUp', onSet),
+        hookAfter(HTMLInputElement.prototype, 'stepDown', onSet),
+        hookAfter(HTMLTextAreaElement.prototype, 'setRangeText', onSet),
       ]
     },
   }

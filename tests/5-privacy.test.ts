@@ -47,7 +47,62 @@ describe('privacy', () => {
     expect(target.querySelector('button')!.textContent).toBe('Pay now')
   })
 
-  test('removes credentials from URLs', () => {
+  test('hides what is in attributes of masked areas, editable text and frames', async () => {
+    const { source, events } = mirrorPage(
+      `<!DOCTYPE html>
+      <iframe srcdoc="<input value='secret-frame'>"></iframe><x-field value="secret-custom"></x-field>
+      <div contenteditable><a href="/secret-link" data-mention="secret-friend">hi</a></div>
+      <section data-replay-mask><i data-x="secret-data" aria-description="secret-aria" class="kept"
+        style="color: red; background: url(/secret-image)">x</i>
+        <svg viewBox="0 0 9 9"><a xlink:href="/secret-svg"><path d="M0 0"/></a></svg>
+        <select><option label="secret-label">secret-option</option></select><video poster="/secret-poster"></video>
+      </section>`,
+      {},
+    )
+    source.querySelector('[contenteditable]')!.insertAdjacentHTML('beforeend', '<img src="/secret-paste" alt="secret-alt">')
+    source.querySelector('i')!.setAttribute('data-x', 'secret-later')
+    await wait(100)
+
+    const sent = JSON.stringify(events)
+    expect(sent).not.toMatch(/secret/)
+    expect(sent).toMatch(/"class":"kept".*color: red.*M0 0/)
+  })
+
+  test('says nothing about blocked fields, and replaces what is blocked or unblocked later', async () => {
+    const { source, target, events } = mirrorPage(
+      '<!DOCTYPE html><input id="a" data-replay-block><main><input id="b"><b>one</b></main>',
+      { maskInputs: false },
+    )
+    source.querySelector<HTMLInputElement>('#a')!.value = 'secret-blocked'
+    source.querySelector('main')!.setAttribute('data-replay-block', '')
+    await wait()
+    source.querySelector<HTMLInputElement>('#b')!.value = 'secret-later'
+    source.querySelector('b')!.textContent = 'secret-text'
+    await wait()
+    expect(JSON.stringify(events)).not.toMatch(/secret/)
+    expect(target.querySelector('main')).toBeNull()
+
+    source.querySelector<HTMLInputElement>('#b')!.value = ''
+    source.querySelector('b')!.textContent = 'two'
+    source.querySelector('main')!.prepend('zero ')
+    source.querySelector('main')!.removeAttribute('data-replay-block')
+    await wait()
+    expect(target.querySelector('main')!.textContent).toBe('zero two')
+  })
+
+  test('remembers that a revealed password is one', async () => {
+    const { source, events } = mirrorPage('<!DOCTYPE html><input type="password">', { maskInputs: false })
+    const input = source.querySelector('input')!
+    input.type = 'text'
+    input.value = 'secret-revealed'
+    await wait()
+    expect(JSON.stringify(events)).not.toMatch(/secret/)
+  })
+
+  test('removes credentials and what people wrote from URLs', () => {
+    expect(redactUrl('/find?q=shoes&note=Ada+Lovelace&jwt=x&page=2&id=fenland-diamond', 'https://shop.test/')).toBe(
+      'https://shop.test/find?q=redacted&note=redacted&jwt=redacted&page=2&id=fenland-diamond',
+    )
     expect(redactUrl('/reset?token=abc&page=2#access_token=x', 'https://me:pw@shop.test/')).toBe(
       'https://shop.test/reset?token=redacted&page=2',
     )

@@ -19,27 +19,25 @@ export function watchStylesheets(recording: Recording) {
     if (id !== undefined && !signal.aborted) send({ type: 'mutation', styles: [{ id, css: complete }] })
   }
 
+  /** Stylesheets whose rules the player has counted like this browser does. */
+  const counted = new WeakSet<CSSStyleSheet>()
+
   const sendRule = (sheet: CSSStyleSheet, index: number, rule: string | null) => {
-    if (serializer.sheetId(sheet) !== undefined) return sendConstructed(sheet)
-    const id = sheet.ownerNode ? mirror.getId(sheet.ownerNode) : undefined
-    if (id === undefined) return
+    const owner = sheet.ownerNode as Element | null
+    if (!owner) return sendSheet(sheet)
+    const id = mirror.getId(owner)
+    if (id === undefined || recording.pending.styles.has(owner)) return
+    if (!counted.has(sheet)) return sendSheet(sheet)
     const base = sheet.href ?? source.baseURI
-    send({ type: 'rule', id, index, rule: rule === null ? null : toAbsoluteCss(rule, base) })
+    send({ type: 'rule', id, index, rule: rule === null ? null : toAbsoluteCss(String(rule), base) })
   }
 
-  const sendConstructed = (sheet: CSSStyleSheet) => {
-    const id = serializer.sheetId(sheet)
-    if (id === undefined) return
-    const css = Array.from(sheet.cssRules, (rule) => rule.cssText).join('\n')
-    send({ type: 'mutation', sheets: [{ id, css }] })
-  }
-
-  /** Rules nested in @media or @layer have no simple index, so the whole stylesheet is sent again. */
-  const sendOwner = (rule: CSSRule) => {
-    const sheet = rule.parentStyleSheet
+  /** Sends all rules again, once the current script has finished. */
+  const sendSheet = (sheet: CSSStyleSheet | null) => {
     if (!sheet) return
-    if (!sheet.ownerNode) return sendConstructed(sheet)
-    recording.pending.styles.add(sheet.ownerNode as Element)
+    counted.add(sheet)
+    if (sheet.ownerNode) recording.pending.styles.add(sheet.ownerNode as Element)
+    else if (serializer.sheetId(sheet) !== undefined) recording.pending.sheets.add(sheet)
     recording.scheduleFlush()
   }
 
@@ -77,27 +75,28 @@ export function watchStylesheets(recording: Recording) {
         hookMethod(view.CSSStyleSheet.prototype, 'replaceSync', (replaceSync) =>
           function (this: CSSStyleSheet, text) {
             replaceSync.call(this, text)
-            sendConstructed(this)
+            sendSheet(this)
           },
         ),
         hookMethod(view.CSSStyleSheet.prototype, 'replace', (replace) =>
           async function (this: CSSStyleSheet, text) {
             const sheet = await replace.call(this, text)
-            sendConstructed(this)
+            sendSheet(this)
             return sheet
           },
         ),
+        // Rules nested in @media or @layer have no simple index.
         hookMethod(view.CSSGroupingRule.prototype, 'insertRule', (insertRule) =>
           function (this: CSSGroupingRule, rule, index = 0) {
             const result = insertRule.call(this, rule, index)
-            sendOwner(this)
+            sendSheet(this.parentStyleSheet)
             return result
           },
         ),
         hookMethod(view.CSSGroupingRule.prototype, 'deleteRule', (deleteRule) =>
           function (this: CSSGroupingRule, index) {
             deleteRule.call(this, index)
-            sendOwner(this)
+            sendSheet(this.parentStyleSheet)
           },
         ),
         hookSetter(view.Document.prototype, 'adoptedStyleSheets', onAdopt),

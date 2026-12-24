@@ -11,10 +11,24 @@ export type PrivacyOptions = {
   block?: string
 }
 
-const MASKED_ATTRIBUTES = new Set(['value', 'placeholder', 'title', 'alt', 'aria-label', 'href', 'src', 'srcset'])
+/** The only attributes that keep their value in a masked area. They are about layout, not content. */
+const HARMLESS_ATTRIBUTES = new Set(
+  `class id type role style width height dir lang hidden tabindex slot part open popover disabled readonly required
+  checked selected multiple size rows cols wrap colspan rowspan span align valign border cellpadding cellspacing start
+  reversed media rel for contenteditable aria-hidden aria-expanded aria-selected aria-checked aria-disabled aria-current
+  aria-pressed aria-haspopup aria-modal aria-level aria-orientation aria-controls aria-labelledby aria-describedby
+  data-replay-mask data-replay-unmask data-replay-block`.split(/\s+/),
+)
+/** Drawings have too many attributes to list, and only these can hold content. */
+const SVG_CONTENT = /^(data-|aria-|on)|href$|^(title|desc)$/
+export const CSS_URL = /url\(\s*(['"]?)(.*?)\1\s*\)/g
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
 const ALWAYS_SECRET = /password|cc-|one-time-code/
 const BUTTON_TYPES = new Set(['button', 'submit', 'reset', 'image'])
-const SECRET_PARAMETER = /token|key|secret|pass|code|auth|session|signature|email/i
+const SECRET_PARAMETER =
+  /token|key|secret|pass|code|auth|session|signature|jwt|sid|mail|phone|tel|name|user|address|birth|card|iban|search|query|^(q|s|term|text|msg|message)$/i
+/** Values that look like something a person wrote, or like a credential. Ids and page names look different. */
+const SECRET_VALUE = /[\s@]|^.{41,}$/
 
 /** Decides what may leave the browser. Nothing it hides is ever sent. */
 export class Privacy {
@@ -22,6 +36,8 @@ export class Privacy {
   private readonly unmask: string
   private readonly mask: string
   private readonly block: string
+  /** Fields that were secret once. A button that reveals a password turns it into a text field. */
+  private readonly secrets = new WeakSet<Element>()
 
   constructor(options: PrivacyOptions = {}) {
     this.maskInputs = options.maskInputs ?? true
@@ -59,19 +75,36 @@ export class Privacy {
     return isTyped && this.hidesField(parent) ? hide(text) : text
   }
 
+  /** Whether the element was typed or pasted into editable text, like a link or a picture in a message. */
+  isTyped(element: Element): boolean {
+    const parent = element.parentElement as HTMLElement | null
+    return Boolean(parent?.isContentEditable) && this.hidesField(parent!)
+  }
+
   attribute(element: Element, name: string, value: string, isMasked: boolean): string {
-    if (name === 'value' && isTag(element, 'input')) return this.fieldValue(element, value, isMasked)
-    return isMasked && MASKED_ATTRIBUTES.has(name) ? '' : value
+    // The document in the frame is recorded on its own.
+    if (name === 'srcdoc') return ''
+    const isField = isTag(element, 'input') || element.localName.includes('-')
+    if (name === 'value' && isField) return this.fieldValue(element, value, isMasked)
+    if (!isMasked) return value
+    const isHarmless = element.namespaceURI === SVG_NAMESPACE ? !SVG_CONTENT.test(name) : HARMLESS_ATTRIBUTES.has(name)
+    if (!isHarmless) return ''
+    return name === 'style' ? value.replace(CSS_URL, 'none') : value
   }
 
   fieldValue(element: Element, value: string, isMasked: boolean): string {
-    if (isTag(element, 'input') && isSecret(element)) return value && '••••••••'
+    if (isTag(element, 'input') && this.isSecret(element)) return value && '••••••••'
     if (isTag(element, 'input') && BUTTON_TYPES.has(element.type)) return isMasked ? hide(value) : value
     return isMasked || this.hidesField(element) ? hide(value) : value
   }
 
   hidesField(element: Element): boolean {
     return this.maskInputs && !element.closest(this.unmask)
+  }
+
+  private isSecret(input: HTMLInputElement): boolean {
+    if (ALWAYS_SECRET.test(`${input.type} ${input.autocomplete}`)) this.secrets.add(input)
+    return this.secrets.has(input)
   }
 }
 
@@ -80,19 +113,15 @@ function hide(text: string): string {
   return text.replace(/\S/g, '•')
 }
 
-function isSecret(input: HTMLInputElement): boolean {
-  return ALWAYS_SECRET.test(`${input.type} ${input.autocomplete}`)
-}
-
-/** Removes values that often carry credentials from a URL. */
+/** Removes values from a URL that are likely to be private. */
 export function redactUrl(value: string, base: string): string {
   const url = URL.parse(value, base)
   if (!url) return value
   url.username = ''
   url.password = ''
-  for (const name of [...url.searchParams.keys()]) {
-    if (SECRET_PARAMETER.test(name)) url.searchParams.set(name, 'redacted')
+  for (const [name, content] of [...url.searchParams]) {
+    if (SECRET_PARAMETER.test(name) || SECRET_VALUE.test(content)) url.searchParams.set(name, 'redacted')
   }
-  if (SECRET_PARAMETER.test(url.hash)) url.hash = ''
+  if (SECRET_PARAMETER.test(url.hash) || SECRET_VALUE.test(url.hash)) url.hash = ''
   return url.href
 }

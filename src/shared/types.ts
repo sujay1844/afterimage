@@ -28,6 +28,7 @@ export type SerializedDoctype = {
 export type ElementState = {
   value?: string
   checked?: boolean
+  /** On an option. On a select, false means that none of its options is selected. */
   selected?: boolean
   /** Whether a dialog or popover is shown above everything else. */
   layer?: 'modal' | 'popover' | null
@@ -111,7 +112,8 @@ export type PageEvent =
 export type UserEvent =
   /** Each point is x, y and its age in milliseconds when the event was sent. */
   | { type: 'mouse'; points: [x: number, y: number, age: number][] }
-  | { type: 'click'; id: number; x: number; y: number }
+  /** byPage is set when the page's own code called click(). */
+  | { type: 'click'; id: number; x: number; y: number; byPage?: true }
   | { type: 'focus'; id: number | null }
   | { type: 'key'; id: number; key: string }
 
@@ -119,7 +121,8 @@ export type ConsoleLevel = 'log' | 'info' | 'warn' | 'error'
 
 /** Events about what the page's code did. */
 export type PageSignal =
-  | { type: 'navigate'; url: string; title: string }
+  /** back is how many pages the user went back in the history of the tab to get here. */
+  | { type: 'navigate'; url: string; title: string; back?: number }
   | { type: 'console'; level: ConsoleLevel; text: string }
   | { type: 'error'; message: string; stack?: string }
   /** Status 0 means the request never got a response. */

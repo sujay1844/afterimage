@@ -19,6 +19,8 @@ const PLAYER_CSS = `
   noscript { display: none !important }
 `
 const PLAYER_SHEET = -1
+/** Set on stylesheets that are turned off, to the media they are for. */
+const RECORDED_MEDIA = 'replayMedia'
 /** Attributes that would make the replay load or run something, instead of showing what was recorded. */
 const FRAME_ATTRIBUTES = new Set(['src', 'srcdoc', 'sandbox', 'allow', 'csp'])
 
@@ -29,6 +31,8 @@ export class PageBuilder {
   private readonly css = new Map<number, string>()
   private readonly sheets = new Map<string, CSSStyleSheet>()
   private pendingLayers: { element: Element; layer: ElementState['layer'] }[] = []
+  /** A frame loses its document as soon as it is removed. */
+  private readonly frameDocuments = new WeakMap<Element, Document>()
   private pendingFrames: { host: Element; root: SerializedDocument }[] = []
 
   constructor(target: Document, mirror: Mirror) {
@@ -59,7 +63,8 @@ export class PageBuilder {
     }
     const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' })
     this.mirror.set(shadow, root.id)
-    shadow.replaceChildren(...root.childNodes.map((child) => this.build(child, host.ownerDocument)))
+    shadow.replaceChildren()
+    for (const child of root.childNodes) shadow.append(this.build(child, host.ownerDocument))
     this.adopt(shadow, root.adopted ?? [])
   }
 
@@ -68,7 +73,9 @@ export class PageBuilder {
     while (this.pendingFrames.length > 0) {
       const { host, root } = this.pendingFrames.shift()!
       const document = frameDocument(host)
-      if (document) this.fillDocument(document, root)
+      if (!document) continue
+      this.frameDocuments.set(host, document)
+      this.fillDocument(document, root)
     }
     for (const { element, layer } of this.pendingLayers.splice(0)) writeLayer(element, layer)
   }
@@ -87,7 +94,7 @@ export class PageBuilder {
 
   /** Drops a removed subtree from the mirror. */
   forget(node: Node): void {
-    walk(node, (element) => element.shadowRoot ?? frameDocument(element), (removed) => this.mirror.delete(removed))
+    walk(node, (element) => element.shadowRoot ?? this.frameDocuments.get(element) ?? null, (removed) => this.mirror.delete(removed))
   }
 
   private fillDocument(document: Document, serialized: SerializedDocument): void {
@@ -141,7 +148,7 @@ export class PageBuilder {
     if (element.localName === 'script') element.setAttribute('type', 'text/plain')
     for (const [name, value] of Object.entries(attributes)) writeAttribute(element, name, value)
 
-    element.append(...childNodes.map((child) => this.build(child, document)))
+    for (const child of childNodes) element.append(this.build(child, document))
     if (css !== undefined) element.replaceChildren(rewriteCss(css))
     else if (isTag(element, 'style')) element.replaceChildren(...rewriteStyleText(element))
     if (root) this.attachRoot(element, root)
@@ -169,8 +176,23 @@ function toDoctypeHtml({ name, publicId, systemId }: SerializedDoctype): string 
 
 export function writeAttribute(element: Element, name: string, value: string | null): void {
   if (!isHarmless(element, name.toLowerCase(), value)) return
+  if (isTag(element, 'style') && name === 'disabled') return disableStyle(element, value !== null)
+  if (isTag(element, 'style') && name === 'media' && RECORDED_MEDIA in element.dataset) name = 'data-replay-media'
   if (value === null) element.removeAttribute(name)
+  else if (name.startsWith('xlink:')) element.setAttributeNS('http://www.w3.org/1999/xlink', name, value)
   else element.setAttribute(name, value)
+}
+
+/** Linked stylesheets are replayed as <style>, where the browser ignores the disabled attribute. */
+function disableStyle(style: HTMLStyleElement, isDisabled: boolean): void {
+  if (isDisabled === RECORDED_MEDIA in style.dataset) return
+  if (isDisabled) {
+    style.dataset[RECORDED_MEDIA] = style.media
+    style.media = 'not all'
+    return
+  }
+  style.media = style.dataset[RECORDED_MEDIA]!
+  delete style.dataset[RECORDED_MEDIA]
 }
 
 function isHarmless(element: Element, name: string, value: string | null): boolean {
@@ -184,6 +206,7 @@ function isHarmless(element: Element, name: string, value: string | null): boole
 }
 
 export function writeState(element: Element, state: ElementState): void {
+  if (isTag(element, 'select') && state.selected === false) element.selectedIndex = -1
   for (const key of STATE_KEYS) {
     if (state[key] !== undefined) Object.assign(element, { [key]: state[key] })
   }

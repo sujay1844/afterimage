@@ -1,5 +1,6 @@
 import type { Batch, IngestReply } from '../shared/protocol.ts'
 import type { RecordedEvent } from '../shared/types.ts'
+import { storage } from './storage.ts'
 
 const SEND_INTERVAL = 2000
 const WATCHED_INTERVAL = 150
@@ -44,6 +45,8 @@ export class Transport {
   private isSending = false
   private failures = 0
   private isStopped = false
+  /** Nothing new is accepted, but what is waiting is still sent. */
+  private isClosed = false
   private user: string | undefined
 
   constructor(options: TransportOptions) {
@@ -58,26 +61,31 @@ export class Transport {
   }
 
   add(event: RecordedEvent): void {
-    if (this.isStopped) return
+    if (this.isStopped || this.isClosed) return
     const json = JSON.stringify(event)
     this.events.push(json)
     this.eventBytes += json.length
     if (this.eventBytes + this.queueBytes > MAX_WAITING_BYTES) return this.stop()
-    this.schedule(this.eventBytes >= MAX_BATCH_BYTES ? 0 : this.interval)
+    // Without its snapshot a recording is worth nothing, and a large one cannot be sent while the page closes.
+    const isUrgent = event.type === 'snapshot' || this.eventBytes >= MAX_BATCH_BYTES
+    this.schedule(isUrgent ? 0 : this.interval)
   }
 
   /** Called when the page may be gone in a moment, so there is no time to wait for anything. */
   sendFinal({ isLeaving }: { isLeaving?: true } = {}): void {
     if (this.isStopped) return
+    if (this.isClosed) return
     this.pack(isLeaving)
-    const total = this.queue.reduce((bytes, { body }) => bytes + body.length, 0)
-    // Characters outside ASCII take up to three bytes.
-    if (total * 3 <= MAX_FINAL_BYTES || new Blob(this.queue.map(({ body }) => body)).size <= MAX_FINAL_BYTES) {
-      for (const { body } of this.queue) {
-        void sendRequest(this.options.endpoint, { method: 'POST', body, keepalive: true }).catch(() => {})
-      }
+    this.isClosed = isLeaving === true
+    let room = MAX_FINAL_BYTES
+    for (const { body } of this.queue) {
+      if (body.length <= room) room -= new Blob([body]).size
+      else break
+      if (room < 0) break
+      void sendRequest(this.options.endpoint, { method: 'POST', body, keepalive: true }).catch(() => {})
     }
-    storeUnsent(this.options.sessionId, this.queue)
+    const unsent = JSON.stringify({ sessionId: this.options.sessionId, queue: this.queue })
+    storage.set(STORAGE_KEY, this.queue.length > 0 ? unsent : null)
   }
 
   private schedule(delay: number): void {
@@ -121,8 +129,9 @@ export class Transport {
       this.queue = this.queue.filter((waiting) => waiting !== batch)
       this.queueBytes -= batch.body.length
       if (response.ok) {
-        const { isWatched } = (await response.json()) as IngestReply
-        this.interval = isWatched ? WATCHED_INTERVAL : SEND_INTERVAL
+        // Something between us and the server may have answered in its place.
+        const reply: IngestReply | null = await response.json().catch(() => null)
+        this.interval = reply?.isWatched ? WATCHED_INTERVAL : SEND_INTERVAL
       }
     }
     this.isSending = false
@@ -149,17 +158,9 @@ export class Transport {
 }
 
 function takeUnsent(sessionId: string): Packed[] {
-  const stored = sessionStorage.getItem(STORAGE_KEY)
-  sessionStorage.removeItem(STORAGE_KEY)
+  const stored = storage.get(STORAGE_KEY)
+  storage.set(STORAGE_KEY, null)
   if (!stored) return []
   const unsent = JSON.parse(stored) as { sessionId: string; queue: Packed[] }
   return unsent.sessionId === sessionId ? unsent.queue : []
-}
-
-/** Storage can be full or turned off, and there is nothing better to do with the data then. */
-function storeUnsent(sessionId: string, queue: Packed[]): void {
-  try {
-    if (queue.length === 0) sessionStorage.removeItem(STORAGE_KEY)
-    else sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ sessionId, queue }))
-  } catch {}
 }

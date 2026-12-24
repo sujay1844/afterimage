@@ -35,6 +35,42 @@ test('records console output, errors, requests and navigation', async () => {
   expect(view.fetch).not.toBe(fetch)
 })
 
+test('never lets a logged object throw into the page, and stays short', () => {
+  const { source, events } = mirrorPage('<!DOCTYPE html><title>Mine</title><p>hi</p>', { signals: true })
+  const { console } = source.defaultView!
+  const proxy = Proxy.revocable({}, {})
+  proxy.revoke()
+  const large = Array.from({ length: 1000 }, () => Array.from({ length: 1000 }, () => 'x'))
+  const objects = [{ get x() { throw new Error('no') } }, { message: Object.create(null) }, proxy.proxy, source.querySelector('p'), large]
+  for (const object of objects) console.log(object)
+
+  const texts = events.filter((event) => event.type === 'console').map(({ text }) => text)
+  expect(texts.slice(0, 4)).toEqual(['[object]', '[object]', '[object]', '<p>'])
+  expect(texts).toHaveLength(5)
+})
+
+test('reports each request once, and none that the page gave up on', async () => {
+  const { source, events } = mirrorPage('<!DOCTYPE html>', { signals: true })
+  const view = source.defaultView!
+  const url = new URL('./fixtures/linked.css', import.meta.url).href
+  const request = new view.XMLHttpRequest()
+  for (let round = 0; round < 3; round++) {
+    request.open('GET', `${url}?round=${round}`)
+    await new Promise((resolve) => {
+      request.onloadend = resolve
+      request.send()
+    })
+  }
+  const controller = new AbortController()
+  const aborted = view.fetch(`${url}?aborted=1`, { signal: controller.signal })
+  controller.abort()
+  await aborted.catch(() => {})
+  await wait()
+
+  const urls = events.filter((event) => event.type === 'request').map(({ url }) => url.split('?')[1])
+  expect(urls).toEqual(['round=0', 'round=1', 'round=2'])
+})
+
 test('survives a listener that logs while handling an event', () => {
   const { source, events } = mirrorPage('<!DOCTYPE html>', { signals: true })
   source.defaultView!.console.log({ toJSON: () => source.defaultView!.console.log('again') })

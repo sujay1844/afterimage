@@ -8,11 +8,10 @@ import type {
   SerializedElement,
   SerializedRoot,
 } from '../shared/types.ts'
-import { Privacy, type PrivacyOptions } from './privacy.ts'
+import { CSS_URL, Privacy, type PrivacyOptions } from './privacy.ts'
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml'
 const URL_ATTRIBUTES = new Set(['src', 'href', 'poster'])
-const CSS_URL = /url\(\s*(['"]?)(.*?)\1\s*\)/g
 const NEVER_VISIBLE = new Set(['script', 'noscript'])
 
 /** Turns live DOM nodes into JSON-safe data, and remembers which ones the player already has. */
@@ -21,6 +20,10 @@ export class Serializer {
   readonly privacy: Privacy
   private readonly sheetIds = new WeakMap<CSSStyleSheet, number>()
   private readonly closedRoots = new WeakMap<Element, ShadowRoot>()
+  /** Elements that were sent as an empty box. */
+  private readonly placeholders = new WeakSet<Element>()
+  /** A frame loses its document as soon as it is removed, so we have to remember it. */
+  private readonly frameDocuments = new WeakMap<Element, Document>()
   private newSheets: ConstructedSheet[] = []
   private nextSheetId = 1
 
@@ -47,6 +50,8 @@ export class Serializer {
       childNodes: this.children(root, isMasked),
       adopted: this.adopted(root),
     }
+    const frame = isDocument(root) && root.defaultView?.frameElement
+    if (frame) this.frameDocuments.set(frame, root)
     this.onRoot(root)
     return serialized
   }
@@ -55,12 +60,22 @@ export class Serializer {
     this.closedRoots.set(host, root)
   }
 
+  /** The document that was last recorded for a frame. */
+  frameDocument(frame: Element): Document | undefined {
+    return this.frameDocuments.get(frame)
+  }
+
+  /** Whether the element has started or stopped being blocked since it was sent. */
+  isOutdated(element: Element): boolean {
+    return this.placeholders.has(element) !== this.privacy.isBlocked(element)
+  }
+
   rootOf = (element: Element): Root | null =>
     element.shadowRoot ?? this.closedRoots.get(element) ?? frameDocument(element)
 
   /** Drops a removed subtree, so that its nodes are sent in full if they ever come back. */
   forget(node: Node, onForget?: (node: Node) => void): void {
-    walk(node, this.rootOf, (removed) => {
+    walk(node, (element) => this.frameDocuments.get(element) ?? this.rootOf(element), (removed) => {
       this.mirror.delete(removed)
       onForget?.(removed)
     })
@@ -73,16 +88,22 @@ export class Serializer {
     return this.privacy.text(node.nodeValue!, parent, isMasked)
   }
 
-  attribute(element: Element, name: string, isMasked = this.privacy.isInsideMask(element)): string | null {
+  /** Attributes of elements inside editable text are hidden together with the text. */
+  hidesAttributes(element: Element, isMasked = this.privacy.isInsideMask(element)): boolean {
+    return isMasked || this.privacy.isTyped(element)
+  }
+
+  attribute(element: Element, name: string, isHidden = this.hidesAttributes(element)): string | null {
     const value = element.getAttribute(name)
     if (value === null) return null
-    if (name === 'style') return toAbsoluteCss(value, element.baseURI)
-    const visible = this.privacy.attribute(element, name, value, isMasked)
+    const visible = this.privacy.attribute(element, name, value, isHidden)
+    if (name === 'style') return toAbsoluteCss(visible, element.baseURI)
     return URL_ATTRIBUTES.has(name) ? toAbsoluteUrl(visible, element.baseURI) : visible
   }
 
   state(element: Element, isMasked = this.privacy.isInsideMask(element)): ElementState | undefined {
     if (isTag(element, 'option')) return { selected: element.selected }
+    if (isTag(element, 'select')) return element.selectedIndex === -1 && !element.multiple ? { selected: false } : undefined
     if (isTag(element, 'textarea')) return { value: this.privacy.fieldValue(element, element.value, isMasked) }
     if (!isTag(element, 'input')) {
       const layer = layerOf(element)
@@ -102,11 +123,15 @@ export class Serializer {
     return this.sheetIds.get(sheet)
   }
 
-  /** Returns the constructed stylesheets that have come into use since the last call. */
-  takeNewSheets(): ConstructedSheet[] {
-    const sheets = this.newSheets
+  /** Returns the constructed stylesheets that have come into use since the last call, and the ones that changed. */
+  takeSheets(changed: Iterable<CSSStyleSheet> = []): ConstructedSheet[] {
+    const sheets = new Map(this.newSheets.map((sheet) => [sheet.id, sheet]))
     this.newSheets = []
-    return sheets
+    for (const sheet of changed) {
+      const id = this.sheetId(sheet)
+      if (id !== undefined) sheets.set(id, { id, css: toCssText(sheet) })
+    }
+    return [...sheets.values()]
   }
 
   private addSheet(sheet: CSSStyleSheet): number {
@@ -134,9 +159,14 @@ export class Serializer {
 
   private element(element: Element, isParentMasked: boolean): SerializedElement {
     const id = this.mirror.ensureId(element)
-    if (this.privacy.isBlocked(element)) return { ...placeholder(element), id }
+    if (this.privacy.isBlocked(element)) {
+      this.placeholders.add(element)
+      return { ...placeholder(element), id }
+    }
+    this.placeholders.delete(element)
 
     const isMasked = isParentMasked || this.privacy.startsMask(element)
+    const isHidden = this.hidesAttributes(element, isMasked)
     const root = this.rootOf(element)
     return {
       type: 'element',
@@ -144,7 +174,7 @@ export class Serializer {
       tagName: element.localName,
       namespace: element.namespaceURI === HTML_NAMESPACE ? undefined : element.namespaceURI!,
       attributes: Object.fromEntries(
-        Array.from(element.attributes, ({ name }) => [name, this.attribute(element, name, isMasked)!]),
+        Array.from(element.attributes, ({ name }) => [name, this.attribute(element, name, isHidden)!]),
       ),
       childNodes: this.children(element, isMasked),
       state: this.state(element, isMasked),
@@ -192,6 +222,13 @@ export function readCss(element: Element): string | undefined {
   const fromText = new CSSStyleSheet()
   fromText.replaceSync(element.textContent)
   return live === toCssText(fromText) ? undefined : toAbsoluteCss(live, element.baseURI)
+}
+
+/** The rules exactly as the browser counts them, which leaves out those it does not understand. */
+export function readRules(element: Element): string | undefined {
+  const sheet = isTag(element, 'link') || isTag(element, 'style') ? element.sheet : null
+  if (!sheet || !isReadable(sheet)) return undefined
+  return toAbsoluteCss(toCssText(sheet), sheet.href ?? element.baseURI)
 }
 
 /** Cross-origin stylesheets loaded without CORS throw when read, and there is no other way to detect them. */

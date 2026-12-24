@@ -1,4 +1,5 @@
 import { record, type RecordOptions } from './record.ts'
+import { storage } from './storage.ts'
 import { Transport } from './transport.ts'
 
 const STORAGE_KEY = 'replay:session'
@@ -59,7 +60,7 @@ function startRecording({ server, writeKey, ...options }: ClientOptions, user?: 
     onSequence(sequence) {
       session.lastSequence = sequence
       session.lastActive = Date.now()
-      saveSession(session)
+      storage.set(STORAGE_KEY, JSON.stringify(session))
     },
     onStop() {
       controller.abort()
@@ -78,11 +79,13 @@ function startRecording({ server, writeKey, ...options }: ClientOptions, user?: 
       controller.abort()
       stopRecording()
       transport.sendFinal({ isLeaving: true })
-      sessionStorage.removeItem(OPEN_KEY)
+      storage.set(OPEN_KEY, null)
     },
   }
   if (user) transport.identify(user)
   stopRecording = record(document, (event) => transport.add(event), { signals: true, ...options })
+  // The first snapshot alone may have been too much.
+  if (controller.signal.aborted) stopRecording()
 
   // A hidden page can be closed without any further event.
   const { signal } = controller
@@ -94,16 +97,15 @@ function startRecording({ server, writeKey, ...options }: ClientOptions, user?: 
 
 /** Duplicating a tab copies its storage. The copy finds the session still open, and starts one of its own. */
 function openSession(): StoredSession {
-  const stored = sessionStorage.getItem(STORAGE_KEY)
+  const stored = storage.get(STORAGE_KEY)
   const session = stored ? (JSON.parse(stored) as StoredSession) : null
-  const isInUse = sessionStorage.getItem(OPEN_KEY) !== null
-  sessionStorage.setItem(OPEN_KEY, '1')
+  const isInUse = storage.get(OPEN_KEY) !== null
+  storage.set(OPEN_KEY, '1')
   if (session && !isInUse && Date.now() - session.lastActive < IDLE_TIMEOUT) return session
-  return { id: crypto.randomUUID(), lastSequence: 0, lastActive: Date.now() }
+  return { id: createId(), lastSequence: 0, lastActive: Date.now() }
 }
 
-function saveSession(session: StoredSession): void {
-  try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session))
-  } catch {}
+/** crypto.randomUUID is missing on sites without HTTPS. */
+function createId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }

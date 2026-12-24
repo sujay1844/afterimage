@@ -1,11 +1,13 @@
 import { isElement, isTag, parentAcrossRoots, type Root } from '../shared/dom.ts'
 import type { DomChanges } from '../shared/types.ts'
-import { readCss, type Serializer, toAbsoluteCss } from './serialize.ts'
+import { readCss, readRules, type Serializer, toAbsoluteCss } from './serialize.ts'
 
 /** Changes that the browser does not report as mutation records. */
 export class PendingChanges {
   hosts = new Set<Element>()
+  /** Owners of stylesheets whose rules were changed one by one. */
   styles = new Set<Element>()
+  sheets = new Set<CSSStyleSheet>()
   adopters = new Set<Root>()
 }
 
@@ -26,6 +28,13 @@ export function toDomChanges(
   const { touched, attributes, texts, styles } = groupRecords(records, pending, mirror.delete.bind(mirror))
 
   const isKnown = (node: Node) => mirror.getId(node) !== undefined
+  // Blocking an element, or no longer blocking it, replaces it as a whole.
+  const replaced = [...attributes.keys()].filter((element) => isKnown(element) && serializer.isOutdated(element))
+  const replacedIds = replaced.map((element) => mirror.getId(element)!)
+  for (const element of replaced) {
+    serializer.forget(element, onForget)
+    touched.add(element)
+  }
   // Nodes below a new ancestor are not reachable, because serializing that ancestor already includes them.
   const isReachable = (node: Node) => {
     let parent = parentAcrossRoots(node)
@@ -53,10 +62,10 @@ export function toDomChanges(
 
   const id = (node: Node) => mirror.getId(node)!
   const changes: Required<Omit<DomChanges, 'sheets'>> = {
-    removes: Array.from(known, id),
+    removes: [...replacedIds, ...Array.from(known, id)],
     adds: inInsertionOrder(placeable).map((node) => ({
       parentId: id(node.parentNode!),
-      nextId: node.nextSibling && id(node.nextSibling),
+      nextId: (node.nextSibling && mirror.getId(node.nextSibling)) ?? null,
       node: known.has(node) ? id(node) : serializer.node(node),
     })),
     roots: updatedHosts.flatMap((host) => {
@@ -70,7 +79,7 @@ export function toDomChanges(
     texts: updatedTexts.map((node) => ({ id: id(node), text: serializer.text(node) })),
     styles: updatedStyles.map((style) => ({
       id: id(style),
-      css: readCss(style) ?? toAbsoluteCss(style.textContent, style.baseURI),
+      css: (pending.styles.has(style) ? readRules(style) : readCss(style)) ?? toAbsoluteCss(style.textContent, style.baseURI),
     })),
     adopted: updatedAdopters.map((root) => ({ rootId: id(root), sheetIds: serializer.adopted(root) ?? [] })),
   }
@@ -78,7 +87,7 @@ export function toDomChanges(
   for (const node of touched) {
     if (!isInside(node, source)) serializer.forget(node, onForget)
   }
-  const filled = Object.entries({ sheets: serializer.takeNewSheets(), ...changes }).filter(([, list]) => list.length > 0)
+  const filled = Object.entries({ sheets: serializer.takeSheets(pending.sheets), ...changes }).filter(([, list]) => list.length > 0)
   return Object.fromEntries(filled)
 }
 
