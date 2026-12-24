@@ -1,7 +1,7 @@
 export type SerializedDocument = {
   type: 'document'
   id: number
-  childNodes: SerializedNode[]
+  childNodes: SerializedChild[]
 }
 
 export type SerializedDoctype = {
@@ -12,12 +12,24 @@ export type SerializedDoctype = {
   systemId: string
 }
 
+/** Current values that live in DOM properties and never show up in attributes. */
+export type ElementState = {
+  value?: string
+  checked?: boolean
+  selected?: boolean
+}
+
 export type SerializedElement = {
   type: 'element'
   id: number
   tagName: string
+  /** Set only for non-HTML elements such as SVG. */
+  namespace?: string
   attributes: Record<string, string>
-  childNodes: SerializedNode[]
+  childNodes: SerializedChild[]
+  state?: ElementState
+  /** Rules of a linked stylesheet, or of a <style> whose text no longer describes them. */
+  css?: string
 }
 
 export type SerializedText = {
@@ -32,9 +44,6 @@ export type SerializedComment = {
   text: string
 }
 
-export type SerializedNode =
-  | SerializedDocument
-  | SerializedDoctype
-  | SerializedElement
-  | SerializedText
-  | SerializedComment
+export type SerializedChild = SerializedDoctype | SerializedElement | SerializedText | SerializedComment
+
+export type SerializedNode = SerializedDocument | SerializedChild

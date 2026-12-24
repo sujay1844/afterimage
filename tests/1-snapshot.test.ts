@@ -79,11 +79,27 @@ describe('snapshot', () => {
     expect(page.documentElement.outerHTML).toBe(before)
   })
 
+  test('leaves out script and noscript contents, which the user never sees', () => {
+    const page = openPage('<!DOCTYPE html><script>/* secret */</script><noscript>secret</noscript>')
+
+    expect(JSON.stringify(snapshot(page, new Mirror()))).not.toContain('secret')
+  })
+
   test('makes relative URLs absolute, because the replay lives at another address', () => {
     const page = openPage('<!DOCTYPE html><img src="cat.png"><a href="/cart">Cart</a>')
     const result = snapshot(page, new Mirror())
 
     expect(findElement(result, 'img').attributes.src).toBe(new URL('cat.png', page.baseURI).href)
     expect(findElement(result, 'a').attributes.href).toBe(new URL('/cart', page.baseURI).href)
+  })
+
+  test('makes URLs inside inline CSS absolute', () => {
+    const page = openPage('<!DOCTYPE html><style>p { background: url(a.png) }</style><p style="background: url(\'b.png\')"></p>')
+    const result = snapshot(page, new Mirror())
+
+    expect(findElement(result, 'style').childNodes).toMatchObject([
+      { text: `p { background: url(${new URL('a.png', page.baseURI).href}) }` },
+    ])
+    expect(findElement(result, 'p').attributes.style).toBe(`background: url('${new URL('b.png', page.baseURI).href}')`)
   })
 })

@@ -15,7 +15,7 @@ pnpm typecheck
 
 ## Roadmap
 
-- [ ] 1. Snapshot a page to JSON and rebuild it
+- [x] 1. Snapshot a page to JSON and rebuild it
 - [ ] 2. Record incremental changes
 - [ ] 3. Player with pause, speed and seek
 - [ ] 4. Mask private input before it leaves the browser
@@ -24,43 +24,23 @@ pnpm typecheck
 
 ## Step 1: snapshot and rebuild
 
-Fill in the stubs in this order:
+- `src/mirror.ts` links DOM nodes to ids. Later steps refer to nodes only by id.
+- `src/snapshot.ts` turns a live document into the JSON tree described in `src/types.ts`.
+- `src/rebuild.ts` turns that tree back into a document.
 
-1. `src/mirror.ts` links DOM nodes to ids. Later steps refer to nodes only by id.
-2. `src/snapshot.ts` turns a document into the tree in `src/types.ts`.
-3. `src/rebuild.ts` turns that tree back into a document.
+What makes it more than copying `outerHTML`:
 
-The types are a starting point. Some tests need more information than they hold, so extend them when you get there.
-
-### Hints
-
-Try each test before opening its hint.
-
-<details><summary><code>instanceof Element</code> is false for something that is clearly an element</summary>
-
-Each iframe has its own copy of the DOM classes, and the tests record a page inside an iframe. Check `nodeType` or `localName` instead.
-</details>
-
-<details><summary>Typed text or checkboxes are missing</summary>
-
-Attributes hold the initial value. Properties hold the current one.
-</details>
-
-<details><summary>SVG is in the tree but draws nothing</summary>
-
-`createElement` always makes HTML elements. Look at `namespaceURI`.
-</details>
-
-<details><summary>The page mode is wrong even though the doctype is there</summary>
-
-The browser picks the mode while parsing, so appending a doctype node is too late. Look at `document.write`.
-</details>
-
-<details><summary>Rules added with <code>insertRule</code> are missing</summary>
-
-They exist only in `style.sheet.cssRules`. The style element's text never changes.
-</details>
+- **Live state.** Typed text, checked boxes and selected options live in DOM properties, not attributes.
+- **CSS.** Linked stylesheets are copied into the recording, so old recordings survive a redeploy. Rules added with `insertRule` are captured too.
+- **URLs.** Relative URLs become absolute, because the replay lives at another address.
+- **Page mode.** The doctype goes through the HTML parser, which is the only way to get quirks or standards mode.
+- **Safety.** Scripts and event handlers are disarmed when rebuilding, because a recording is untrusted input. The real boundary is the player's iframe, sandboxed without `allow-scripts`.
 
 ### Not covered yet
 
-`srcset`, `url()` inside CSS, external stylesheets, shadow DOM, nested iframes, canvas and scroll position.
+- Shadow DOM and `adoptedStyleSheets`. Sites built on web components, such as MDN, replay incorrectly.
+- Stylesheets from another origin without CORS stay as links.
+- `srcset` with relative URLs, nested iframes, canvas and scroll position.
+- Images and fonts still load from the original site, and CORS can block fonts and CSS masks.
+- `modulepreload` links make the replay download scripts that it never runs.
+- Input masking. Until step 4, recordings contain everything typed, including passwords.

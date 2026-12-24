@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import shopPage from '../playground/page.html?raw'
+import { Mirror } from '../src/mirror'
+import { rebuild } from '../src/rebuild'
+import type { SerializedElement } from '../src/types'
 import { allNodes, openPage, replay } from './helpers'
 
 declare global {
@@ -46,6 +49,7 @@ describe('structure', () => {
   test.each([
     ['standards', '<!DOCTYPE html><p>hi</p>', 'CSS1Compat'],
     ['quirks', '<p>hi</p>', 'BackCompat'],
+    ['legacy quirks', '<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"><p>hi</p>', 'BackCompat'],
   ])('renders a %s mode page in the same mode', (_mode, html, compatMode) => {
     const source = openPage(html)
     expect(source.compatMode).toBe(compatMode)
@@ -76,6 +80,18 @@ describe('state that is not in the HTML', () => {
     expect(target.querySelector<HTMLInputElement>('#off')!.checked).toBe(false)
   })
 
+  test.each([['s'], ['m'], ['l'], ['s', 'l']])('restores a selection of %s %s', (...values) => {
+    const source = openPage(`<!DOCTYPE html><select>
+      <option value="s">S</option><optgroup><option value="m" selected>M</option></optgroup><option value="l">L</option>
+    </select>`)
+    const select = source.querySelector('select')!
+    select.multiple = values.length > 1
+    for (const option of select.options) option.selected = values.includes(option.value)
+    const { target } = replay(source)
+
+    expect(Array.from(target.querySelector('select')!.selectedOptions, (option) => option.value)).toEqual(values)
+  })
+
   test('restores CSS rules added from JavaScript', () => {
     const source = openPage('<!DOCTYPE html><style></style><p>hi</p>')
     source.querySelector('style')!.sheet!.insertRule('p { color: rgb(1, 2, 3) }')
@@ -85,7 +101,36 @@ describe('state that is not in the HTML', () => {
   })
 })
 
+describe('linked stylesheets', () => {
+  test('are copied into the recording, so the replay does not need the original file', async () => {
+    const url = new URL('./fixtures/linked.css', import.meta.url)
+    const source = openPage('<!DOCTYPE html><p>hi</p>')
+    const link = source.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = url.href
+    source.head.append(link)
+    await new Promise((resolve) => link.addEventListener('load', resolve))
+    const { target } = replay(source)
+    const style = target.defaultView!.getComputedStyle(target.querySelector('p')!)
+
+    expect(target.querySelector('link')).toBeNull()
+    expect(style.color).toBe('rgb(1, 2, 3)')
+    expect(style.backgroundImage).toBe(`url("${new URL('bg.png', url).href}")`)
+  })
+})
+
 describe('safety', () => {
+  test.each([
+    ['an uppercase script tag', { tagName: 'SCRIPT', childNodes: [{ type: 'text', id: 4, text: 'parent.sideEffects++' }] }],
+    ['markup hidden in form state', { state: { innerHTML: '<img src="x:" onerror="parent.sideEffects++">' } }],
+  ])('ignores %s in a tampered recording', async (_name, tampering) => {
+    const element = { type: 'element', id: 3, tagName: 'div', attributes: {}, childNodes: [], ...tampering }
+    rebuild({ type: 'document', id: 1, childNodes: [element as SerializedElement] }, openPage(), new Mirror())
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    expect(window.sideEffects).toBe(0)
+  })
+
   test('never runs recorded scripts', () => {
     const source = openPage('<!DOCTYPE html><p>hi</p><script>parent.sideEffects++</script>')
     expect(window.sideEffects).toBe(1)
