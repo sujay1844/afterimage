@@ -3,13 +3,23 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
-    include: ['tests/**/*.test.ts'],
-    browser: {
-      enabled: true,
-      headless: true,
-      screenshotFailures: false,
-      provider: playwright({ launchOptions: { channel: 'chrome' } }),
-      instances: [{ browser: 'chromium' }],
-    },
+    // Leaves room for whatever else is running on the machine.
+    maxWorkers: 2,
+    projects: [
+      {
+        test: {
+          name: 'browser',
+          include: ['tests/*.test.ts'],
+          browser: {
+            enabled: true,
+            headless: true,
+            screenshotFailures: false,
+            provider: playwright({ launchOptions: { channel: 'chrome' } }),
+            instances: [{ browser: 'chromium' }],
+          },
+        },
+      },
+      { test: { name: 'server', include: ['tests/server/*.test.ts'], environment: 'node' } },
+    ],
   },
 })

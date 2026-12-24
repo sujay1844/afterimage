@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "vitest run",
+    "test": "nice -n 10 vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },

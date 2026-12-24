@@ -1,0 +1,63 @@
+import type { RecordedEvent } from './types.ts'
+
+/** What the recorder sends. Batches of a session are numbered from 1, so a retry can never be counted twice. */
+export type Batch = {
+  sessionId: string
+  sequence: number
+  events: RecordedEvent[]
+  user?: string
+}
+
+export type IngestReply = {
+  /** Someone is watching, so the recorder should send more often. */
+  isWatched: boolean
+}
+
+export type MarkerKind = 'error' | 'console' | 'request' | 'rage' | 'dead' | 'navigate'
+
+/** Something worth pointing out on the timeline. */
+export type Marker = { at: number; kind: MarkerKind; label: string }
+
+export type SessionSummary = {
+  id: string
+  user: string | null
+  startedAt: number
+  endedAt: number
+  activeMs: number
+  url: string
+  title: string
+  userAgent: string
+  width: number
+  height: number
+  eventCount: number
+  clickCount: number
+  errorCount: number
+  rageCount: number
+  deadCount: number
+  /** Batches that never arrived. */
+  gapCount: number
+  storedBytes: number
+  isLive: boolean
+}
+
+export type BlockInfo = {
+  ordinal: number
+  /** A checkpoint holds one snapshot that sums up every block before it. */
+  kind: 'events' | 'checkpoint'
+  from: number
+  to: number
+  length: number
+}
+
+export type SessionDetail = SessionSummary & {
+  markers: Marker[]
+  blocks: BlockInfo[]
+  /** User activity per slice of the session, from 0 to 1. */
+  activity: number[]
+}
+
+export type SearchHit = { sessionId: string; nodeId: number; text: string; from: number; to: number }
+
+export type SearchResult = { session: SessionSummary; hits: SearchHit[] }
+
+export type LiveMessage = { type: 'events'; events: RecordedEvent[] } | { type: 'end' }

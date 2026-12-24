@@ -153,9 +153,14 @@ export function record(
     ])
     pointer.watchDocument(document)
     if (document !== source) return
-    recording.listen(view, 'resize', () =>
-      recording.send({ type: 'resize', width: view.innerWidth, height: view.innerHeight }),
-    )
+    let { innerWidth: width, innerHeight: height } = view
+    recording.listen(view, 'resize', () => {
+      // Chrome also fires this for new frames whose size has not changed.
+      if (view.innerWidth === width && view.innerHeight === height) return
+      width = view.innerWidth
+      height = view.innerHeight
+      recording.send({ type: 'resize', width, height })
+    })
   }
 
   function onFrameLoad(frame: Element) {
