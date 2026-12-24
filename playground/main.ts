@@ -1,6 +1,7 @@
+import { applyEvent } from '../src/apply'
 import { Mirror } from '../src/mirror'
-import { rebuild } from '../src/rebuild'
-import { snapshot } from '../src/snapshot'
+import { record } from '../src/record'
+import type { RecordedEvent } from '../src/types'
 
 const live = document.querySelector<HTMLIFrameElement>('#live')!
 const rebuilt = document.querySelector<HTMLIFrameElement>('#rebuilt')!
@@ -10,12 +11,20 @@ window.addEventListener('error', (event) => {
   status.value = event.message
 })
 
-document.querySelector('#take')!.addEventListener('click', () => {
-  const start = performance.now()
-  const json = JSON.stringify(snapshot(live.contentDocument!, new Mirror()))
-  const elapsed = performance.now() - start
-  console.log(JSON.parse(json))
+function start() {
+  const mirror = new Mirror()
+  let count = 0
+  let bytes = 0
 
-  rebuild(JSON.parse(json), rebuilt.contentDocument!, new Mirror())
-  status.value = `${(new Blob([json]).size / 1024).toFixed(1)} KB, serialized in ${elapsed.toFixed(1)} ms`
-})
+  record(live.contentDocument!, (event) => {
+    const json = JSON.stringify(event)
+    count += 1
+    bytes += new Blob([json]).size
+    console.log(event.type, event)
+    applyEvent(JSON.parse(json) as RecordedEvent, rebuilt.contentDocument!, mirror)
+    status.value = `${count} events, ${(bytes / 1024).toFixed(1)} KB. Latest: ${event.type}`
+  })
+}
+
+if (live.contentDocument?.readyState === 'complete' && live.contentWindow!.location.href !== 'about:blank') start()
+live.addEventListener('load', start)

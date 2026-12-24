@@ -9,7 +9,6 @@
       * { box-sizing: border-box }
       body { display: grid; grid-template-rows: auto 1fr; height: 100vh; margin: 0; font: 14px/1.4 system-ui, sans-serif }
       nav { display: flex; align-items: center; gap: 12px; padding: 12px 16px }
-      button { padding: 6px 12px; font: inherit }
       main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; min-height: 0; padding: 0 16px 16px }
       section { display: grid; grid-template-rows: auto 1fr; gap: 6px; min-height: 0 }
       h2 { margin: 0; font-size: 14px }
@@ -18,12 +17,11 @@
   </head>
   <body>
     <nav>
-      <button id="take">Take snapshot</button>
-      <output id="status">Change something on the left, then take a snapshot.</output>
+      <output id="status">Use the page on the left and watch the copy follow.</output>
     </nav>
     <main>
       <section><h2>Live page</h2><iframe id="live" src="/playground/page.html"></iframe></section>
-      <section><h2>Rebuilt from JSON</h2><iframe id="rebuilt" sandbox="allow-same-origin"></iframe></section>
+      <section><h2>Replayed from events</h2><iframe id="rebuilt" sandbox="allow-same-origin"></iframe></section>
     </main>
     <script type="module" src="/playground/main.ts"></script>
   </body>

@@ -1,5 +1,5 @@
 import type { Mirror } from './mirror'
-import type { SerializedChild, SerializedDoctype, SerializedDocument, SerializedElement } from './types'
+import type { ElementState, SerializedChild, SerializedDoctype, SerializedDocument, SerializedElement } from './types'
 
 const STATE_KEYS = ['value', 'checked', 'selected'] as const
 
@@ -22,7 +22,7 @@ function toDoctypeHtml({ name, publicId, systemId }: SerializedDoctype): string 
   return `<!DOCTYPE ${name.replace(/[<>"]/g, '')}${ids}>`
 }
 
-function buildNode(serialized: SerializedChild, target: Document, mirror: Mirror): Node {
+export function buildNode(serialized: SerializedChild, target: Document, mirror: Mirror): Node {
   const node = createNode(serialized, target, mirror)
   mirror.set(node, serialized.id)
   return node
@@ -46,16 +46,25 @@ function buildElement(serialized: SerializedElement, target: Document, mirror: M
   const tagName = css === undefined ? serialized.tagName : 'style'
   const element = namespace ? target.createElementNS(namespace, tagName) : target.createElement(tagName)
 
-  for (const [name, value] of Object.entries(attributes)) {
-    if (!name.toLowerCase().startsWith('on')) element.setAttribute(name, value)
-  }
   // Browsers only run scripts whose type is JavaScript.
   if (element.localName === 'script') element.setAttribute('type', 'text/plain')
+  for (const [name, value] of Object.entries(attributes)) writeAttribute(element, name, value)
 
   element.append(...childNodes.map((child) => buildNode(child, target, mirror)))
   if (css !== undefined) element.replaceChildren(css)
-  for (const key of STATE_KEYS) {
-    if (state?.[key] !== undefined) Object.assign(element, { [key]: state[key] })
-  }
+  if (state) writeState(element, state)
   return element
+}
+
+export function writeAttribute(element: Element, name: string, value: string | null): void {
+  const lowerName = name.toLowerCase()
+  if (lowerName.startsWith('on') || (element.localName === 'script' && lowerName === 'type')) return
+  if (value === null) element.removeAttribute(name)
+  else element.setAttribute(name, value)
+}
+
+export function writeState(element: Element, state: ElementState): void {
+  for (const key of STATE_KEYS) {
+    if (state[key] !== undefined) Object.assign(element, { [key]: state[key] })
+  }
 }

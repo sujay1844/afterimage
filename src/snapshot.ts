@@ -15,7 +15,7 @@ function serializeChildren(parent: Node, mirror: Mirror): SerializedChild[] {
   return Array.from(parent.childNodes, (child) => serializeNode(child, mirror))
 }
 
-function serializeNode(node: Node, mirror: Mirror): SerializedChild {
+export function serializeNode(node: Node, mirror: Mirror): SerializedChild {
   const id = mirror.ensureId(node)
 
   if (isElement(node)) {
@@ -39,20 +39,21 @@ function serializeNode(node: Node, mirror: Mirror): SerializedChild {
   return { type: 'comment', id, text: node.nodeValue ?? '' }
 }
 
-function readText(node: Node): string {
+export function readText(node: Node): string {
   const parentTag = node.parentElement?.localName ?? ''
   if (NEVER_VISIBLE.has(parentTag)) return ''
   return parentTag === 'style' ? toAbsoluteCss(node.nodeValue!, node.baseURI) : node.nodeValue!
 }
 
 function readAttributes(element: Element): Record<string, string> {
-  return Object.fromEntries(
-    Array.from(element.attributes, ({ name, value }) => {
-      if (URL_ATTRIBUTES.has(name)) return [name, toAbsoluteUrl(value, element.baseURI)]
-      if (name === 'style') return [name, toAbsoluteCss(value, element.baseURI)]
-      return [name, value]
-    }),
-  )
+  return Object.fromEntries(Array.from(element.attributes, ({ name }) => [name, readAttribute(element, name)!]))
+}
+
+export function readAttribute(element: Element, name: string): string | null {
+  const value = element.getAttribute(name)
+  if (value === null) return null
+  if (URL_ATTRIBUTES.has(name)) return toAbsoluteUrl(value, element.baseURI)
+  return name === 'style' ? toAbsoluteCss(value, element.baseURI) : value
 }
 
 function toAbsoluteUrl(value: string, base: string): string {
@@ -60,11 +61,11 @@ function toAbsoluteUrl(value: string, base: string): string {
   return URL.parse(value, base)?.href ?? value
 }
 
-function toAbsoluteCss(css: string, base: string): string {
+export function toAbsoluteCss(css: string, base: string): string {
   return css.replace(CSS_URL, (_match, quote, url) => `url(${quote}${toAbsoluteUrl(url, base)}${quote})`)
 }
 
-function readState(element: Element): ElementState | undefined {
+export function readState(element: Element): ElementState | undefined {
   if (isTag(element, 'textarea')) return { value: element.value }
   if (isTag(element, 'option')) return { selected: element.selected }
   if (!isTag(element, 'input') || element.type === 'file') return undefined
@@ -73,7 +74,7 @@ function readState(element: Element): ElementState | undefined {
 }
 
 /** Copies the rules of a linked stylesheet, or of a <style> that JavaScript has changed since it was parsed. */
-function readCss(element: Element): string | undefined {
+export function readCss(element: Element): string | undefined {
   if (!isTag(element, 'link') && !isTag(element, 'style')) return undefined
   if (!element.sheet || !isReadable(element.sheet)) return undefined
 
@@ -99,7 +100,7 @@ function toCssText(sheet: CSSStyleSheet): string {
 }
 
 // The page may belong to another frame, which has its own DOM classes, so instanceof is unreliable here.
-function isElement(node: Node): node is Element {
+export function isElement(node: Node): node is Element {
   return node.nodeType === Node.ELEMENT_NODE
 }
 
@@ -107,7 +108,7 @@ function isDoctype(node: Node): node is DocumentType {
   return node.nodeType === Node.DOCUMENT_TYPE_NODE
 }
 
-function isTag<Tag extends keyof HTMLElementTagNameMap>(
+export function isTag<Tag extends keyof HTMLElementTagNameMap>(
   element: Element,
   tag: Tag,
 ): element is HTMLElementTagNameMap[Tag] {
