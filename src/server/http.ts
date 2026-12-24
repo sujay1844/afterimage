@@ -177,11 +177,10 @@ export function createHttpServer(options: ServerOptions): Server {
     sendJson(response, (await readSession(id)).steps)
   }
 
-  async function getTest(request: IncomingMessage, response: ServerResponse, { id = '' }: Params, url: URL) {
+  async function getTest(request: IncomingMessage, response: ServerResponse, { id = '' }: Params) {
     const { session, steps } = await readSession(id)
-    const until = Number(url.searchParams.get('until')) || undefined
     const source = `http://${request.headers.host}/sessions/${id}`
-    const test = toPlaywrightTest(steps, { title: session.title || 'Recorded session', source, until })
+    const test = toPlaywrightTest(steps, { title: session.title || 'Recorded session', source })
     response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end(test)
   }
 

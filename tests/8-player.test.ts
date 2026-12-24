@@ -5,7 +5,7 @@ import { applyEvent } from '../src/replayer/apply.ts'
 import { PageBuilder } from '../src/replayer/rebuild.ts'
 import { Mirror } from '../src/shared/mirror.ts'
 import type { BlockInfo } from '../src/shared/protocol.ts'
-import type { EventData, RecordedEvent } from '../src/shared/types.ts'
+import type { EventData, RecordedEvent, SnapshotEvent } from '../src/shared/types.ts'
 import { mirrorPage, openPage, outline, wait } from './helpers.ts'
 import { createRandom, editRandomly } from './random.ts'
 
@@ -191,6 +191,24 @@ describe('playing', () => {
     const cursor = document.body.lastElementChild!.shadowRoot!.querySelector<HTMLElement>('.cursor')!
     expect(cursor.hidden).toBe(false)
     expect(cursor.style.translate).toBe('60px 24px')
+  })
+
+  test('hovers a web component, inside and around its contents', () => {
+    const player = openPlayer(toRecording(timed([first], 100), 5).recording)
+    const root = {
+      type: 'shadow' as const,
+      id: 12,
+      childNodes: [element(13, 'style', [{ type: 'text', id: 14, text: ':host { display: block; padding: 50px }' }]), element(15, 'button', [])],
+    }
+    const host = { type: 'element' as const, id: 11, tagName: 'my-picker', attributes: {}, childNodes: [], root }
+    player.stage.show({ ...first, timestamp: START } as SnapshotEvent)
+    player.stage.apply({ type: 'mutation', adds: [{ parentId: 3, nextId: 4, node: host }], timestamp: START })
+    const picker = player.stage.document!.querySelector('my-picker')!
+    const button = picker.shadowRoot!.querySelector('button')!
+    player.stage.movePointer({ x: 20, y: 20 })
+    expect([picker, button].map((node) => node.hasAttribute('data-replay-hover'))).toEqual([true, false])
+    player.stage.movePointer({ x: 62, y: 62 })
+    expect([picker, button].map((node) => node.hasAttribute('data-replay-hover'))).toEqual([true, true])
   })
 
   test('follows a live session', async () => {

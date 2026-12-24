@@ -3,18 +3,19 @@ import type { Step } from './steps.ts'
 
 const MASK = '•'
 
-export type TestOptions = { title: string; source: string; /** Leave out everything after this moment. */ until?: number }
+export type TestOptions = { title: string; source: string }
 
 /** Writes a Playwright test that does what the user did, and fails for as long as the page breaks the way it did. */
-export function toPlaywrightTest(steps: Step[], { title, source, until = Number.POSITIVE_INFINITY }: TestOptions): string {
-  const used = steps.filter(({ at }) => at <= until)
-  const problems = used.flatMap(describeProblem)
+export function toPlaywrightTest(steps: Step[], { title, source }: TestOptions): string {
+  const failure = steps.findIndex((step) => describeProblem(step) !== null)
+  // Whatever the user did next was a reaction to the failure, and makes no sense once it is fixed.
+  const used = failure === -1 ? steps : steps.slice(0, failure + 1)
   const hasMasked = used.some((step) => step.kind === 'fill' && step.value.includes(MASK))
   const lines = used.flatMap((step, index) => writeStep(step, used.slice(0, index)))
   return `import { expect, test } from '@playwright/test'
 
 // Generated from ${source}
-${problems.length > 0 ? `// What went wrong there:\n${problems.map((problem) => `//   ${problem}`).join('\n')}\n` : ''}${
+${failure === -1 ? '' : `// What went wrong there: ${describeProblem(steps[failure]!)}\n`}${
     hasMasked ? '// What the user typed was not recorded, so the values below are made up.\n' : ''
   }test(${quote(title)}, async ({ page }) => {
   const problems: string[] = []
@@ -95,10 +96,10 @@ function makeUp({ inputType, label, value }: Extract<Step, { kind: 'fill' }>): s
   return 'test'
 }
 
-function describeProblem(step: Step): string[] {
-  if (step.kind === 'error') return [oneLine(step.message)]
-  if (step.kind !== 'request' || (step.status !== 0 && step.status < 500)) return []
-  return [oneLine(`${step.method} ${step.url} ${step.status || 'failed'}`)]
+function describeProblem(step: Step): string | null {
+  if (step.kind === 'error') return oneLine(step.message)
+  if (step.kind !== 'request' || step.status < 500) return null
+  return oneLine(`${step.method} ${step.url} ${step.status}`)
 }
 
 /** Text from a recording must not be able to leave its comment. */

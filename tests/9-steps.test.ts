@@ -70,6 +70,7 @@ test('turns a session into a test', async () => {
   await frame.getByText('Gift').click()
   await frame.getByRole('combobox').selectOptions('Japan')
   await frame.getByRole('button').click()
+  await frame.getByRole('button').click()
   await wait(50)
   for (const event of events) {
     page.apply(event)
@@ -84,5 +85,5 @@ test('turns a session into a test', async () => {
     `await page.getByRole('combobox', { name: 'Country', exact: true }).selectOption('Japan')`,
     `await page.getByRole('button', { name: 'Buy', exact: true }).click()`,
   ])
-  expect(code).toContain('//   boom await evil()\n')
+  expect(code).toContain('// What went wrong there: boom await evil()\n')
 })

@@ -21,8 +21,7 @@ export const api = {
   block: (id: string, ordinal: number) => getJson<RecordedEvent[]>(`/api/sessions/${id}/blocks/${ordinal}`),
   search: (query: string, signal?: AbortSignal) =>
     getJson<SearchResult[]>(`/api/search?q=${encodeURIComponent(query)}`, signal),
-  test: async (id: string, until?: number) =>
-    (await get(`/api/sessions/${id}/test${until ? `?until=${until}` : ''}`)).text(),
+  test: async (id: string) => (await get(`/api/sessions/${id}/test`)).text(),
   remove: async (id: string) => {
     const response = await fetch(`/api/sessions/${id}`, { method: 'DELETE' })
     if (!response.ok) throw new Error('The session could not be deleted')

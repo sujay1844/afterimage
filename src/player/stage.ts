@@ -178,15 +178,15 @@ async function whenLoaded(document: Document): Promise<void> {
 /** Looks into shadow roots and frames as well. */
 function elementAt(root: DocumentOrShadowRoot, x: number, y: number): Element | null {
   const element = root.elementFromPoint(x, y)
-  if (!element) return null
+  // A shadow root answers with its own host when none of its contents are there.
+  if (!element || ('host' in root && element === root.host)) return element
   const inner = frameDocument(element)
   if (inner) {
     const box = element.getBoundingClientRect()
     return elementAt(inner, x - box.left, y - box.top) ?? element
   }
   const { shadowRoot } = element
-  const found = shadowRoot && elementAt(shadowRoot, x, y)
-  return found && found !== element ? found : element
+  return (shadowRoot && elementAt(shadowRoot, x, y)) ?? element
 }
 
 const marked = new WeakMap<Document, Map<string, Element[]>>()
