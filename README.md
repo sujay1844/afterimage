@@ -34,7 +34,7 @@ The shop has [three bugs on purpose](src/shop/bugs.ts). Add `?fixed` to its addr
 - **Points at trouble.** Errors, failed requests, rage clicks and clicks that did nothing are marked on the timeline.
 - **Shows visits live,** about a second behind.
 - **Masks what people type** before it leaves their browser.
-- **Forgets for good.** Every session has its own encryption key, and deleting the session destroys the key.
+- **Forgets for good.** Every session has its own encryption key, and deleting the session destroys the key. Backups you made of the database still have it.
 
 [How it works](docs/how-it-works.md) walks through all of it.
 

@@ -58,7 +58,9 @@ Masking happens before anything is sent. The server cannot leak what it never go
 
 The recorder numbers its batches and repeats each one until the server confirms it. The server ignores numbers it has seen, and holds back a batch that arrives before the one it follows. Together that makes "sent at least once" into "counted once".
 
-The server confirms a batch only after writing it to a journal and calling `fsync`. Work happens afterwards, in memory. Every five seconds it stores all open sessions together and deletes the journal files it no longer needs. After a crash it reads the journal again, and because every session remembers its last stored batch, nothing counts twice. One test kills the process with `kill -9` three times while batches are coming in, then checks that every confirmed event is there.
+The server confirms a batch only after writing it to a journal and calling `fsync`. Work happens afterwards, in memory. Every five seconds it stores the open sessions, 25 at a time so that it can answer requests in between, and deletes the journal files it no longer needs. After a crash it reads the journal again, and because every session remembers its last stored batch, nothing counts twice. One test kills the process with `kill -9` three times while batches are coming in, then checks that every confirmed event is there.
+
+A recording that makes no sense, say a page nested 20,000 levels deep, is given up on its own. The other sessions in the same group are stored as usual.
 
 ## 5. A page without a browser
 
@@ -100,4 +102,6 @@ Anyone can send the server anything, so a recording may be an attack on the pers
 
 Blocks are compressed with zstd, then encrypted with AES-256-GCM under a key that belongs to one session. A block's number is part of what gets authenticated, so nobody can swap two blocks around.
 
-Blocks of many sessions share one file, because storage like S3 charges per file. Deleting one session from the middle of a file is hard. Destroying its key is easy, and turns its blocks into noise in every copy and backup of the file. The search index holds readable text, so its rows are deleted, with SQLite told to overwrite the freed space.
+Blocks of many sessions share one file, because storage like S3 charges per file. Deleting one session from the middle of a file is hard. Destroying its key is easy, and turns its blocks into noise in every copy of the file. A backup of the database is the exception. It still has the key, so old backups need an end date.
+
+The search index holds readable text. Visitors mostly see the same words, so each text is stored once and shared, which made the database three times smaller in a load test with 300 sessions. Deleting a session also deletes the texts that nobody else saw, and SQLite overwrites the freed space.
