@@ -1,6 +1,6 @@
 import { isDocument, isElement, isTag, type Root } from '../shared/dom.ts'
 import type { DomChanges, RecordedEvent } from '../shared/types.ts'
-import { getElement, type PageBuilder, rewriteCss, writeAttribute, writeState } from './rebuild.ts'
+import { getElement, type PageBuilder, rewriteCss, writeAttribute, writeLayer, writeState } from './rebuild.ts'
 
 /** Applies one recorded event to the replayed page. Events that do not change the page are ignored. */
 export function applyEvent(event: RecordedEvent, page: PageBuilder): void {
@@ -14,7 +14,9 @@ export function applyEvent(event: RecordedEvent, page: PageBuilder): void {
       return applyChanges(event, page)
     case 'input': {
       const element = getElement(event.id, mirror)
-      return element && writeState(element, event.state)
+      if (!element) return
+      writeState(element, event.state)
+      return writeLayer(element, event.state.layer)
     }
     case 'rule': {
       const element = getElement(event.id, mirror)
@@ -53,7 +55,7 @@ function applyChanges(changes: DomChanges, page: PageBuilder): void {
     const host = getElement(hostId, mirror)
     if (host) page.attachRoot(host, root)
   }
-  page.fillFrames()
+  page.finish()
   for (const { id, values } of changes.attributes ?? []) {
     const element = getElement(id, mirror)
     if (!element) continue

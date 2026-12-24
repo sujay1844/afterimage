@@ -49,6 +49,11 @@ export class Pipeline {
     return work.finally(() => this.inFlight.delete(work))
   }
 
+  async isLive(sessionId: string): Promise<boolean> {
+    const session = await this.sessions.get(sessionId)
+    return session !== undefined && !session.hasLeft
+  }
+
   active(sessionId: string): Promise<ActiveSession> | undefined {
     return this.sessions.get(sessionId)
   }

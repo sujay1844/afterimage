@@ -9,6 +9,7 @@ const SCHEMA = `
     active_ms INTEGER NOT NULL DEFAULT 0,
     url TEXT NOT NULL DEFAULT '',
     title TEXT NOT NULL DEFAULT '',
+    page_count INTEGER NOT NULL DEFAULT 0,
     user_agent TEXT NOT NULL DEFAULT '',
     width INTEGER NOT NULL DEFAULT 0,
     height INTEGER NOT NULL DEFAULT 0,

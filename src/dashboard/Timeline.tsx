@@ -5,8 +5,8 @@ import { formatDuration } from './format.ts'
 import { Icon } from './icons.tsx'
 
 const STEP = 5000
-/** Markers closer together than this share of the timeline are shown as one. */
-const CLUSTER_DISTANCE = 0.022
+/** Markers closer together than this many pixels are shown as one. */
+const CLUSTER_DISTANCE = 26
 /** Worst first. */
 const SEVERITY: Marker['kind'][] = ['error', 'console', 'request', 'rage', 'dead', 'navigate']
 export const MARKER_NAMES: Record<Marker['kind'], string> = {
@@ -24,8 +24,15 @@ export function Timeline({ player, session }: { player: Player; session: Session
   const track = useRef<HTMLDivElement>(null)
   const playhead = useRef<HTMLDivElement>(null)
   const [preview, setPreview] = useState<number | null>(null)
-  const clusters = useMemo(() => cluster(markers, startedAt, duration), [session])
+  const [width, setWidth] = useState(1000)
+  const clusters = useMemo(() => cluster(markers, startedAt, (duration * CLUSTER_DISTANCE) / width), [session, width])
   const share = (time: number) => (time - startedAt) / duration
+
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(entry!.contentRect.width))
+    observer.observe(track.current!)
+    return () => observer.disconnect()
+  }, [])
 
   // The playhead moves on every frame, so it bypasses React.
   useEffect(() => {
@@ -126,12 +133,12 @@ export function Timeline({ player, session }: { player: Player; session: Session
 
 type Cluster = { at: number; kind: Marker['kind']; members: Marker[] }
 
-function cluster(markers: Marker[], start: number, duration: number): Cluster[] {
+function cluster(markers: Marker[], start: number, distance: number): Cluster[] {
   const clusters: Marker[][] = []
   for (const marker of markers) {
     if (marker.kind === 'navigate') continue
     const last = clusters.at(-1)
-    if (last && (marker.at - last[0]!.at) / duration < CLUSTER_DISTANCE) last.push(marker)
+    if (last && marker.at - last[0]!.at < distance) last.push(marker)
     else clusters.push([marker])
   }
   return clusters.map((members) => {

@@ -72,7 +72,9 @@ describe('dashboard API', () => {
     const { base, send } = await startServer()
     await send(batch(1, [at(0, { type: 'navigate', url: 'https://shop.test/cart', title: 'Cart' }), at(1, snapshot('hello world'))]))
     const detail = await (await fetch(`${base}/api/sessions/${SESSION}`)).json()
-    expect(detail).toMatchObject({ url: 'https://shop.test/cart', title: 'Cart', isLive: true, width: 800 })
+    expect(detail).toMatchObject({ url: 'https://shop.test/cart', title: 'Cart', isLive: true, width: 800, pageCount: 1 })
+    await send({ ...batch(2, []), isLeaving: true })
+    expect(await (await fetch(`${base}/api/sessions`)).json()).toMatchObject([{ id: SESSION, isLive: false }])
     expect(detail.blocks).toHaveLength(1)
 
     for (const encoding of ['identity', 'zstd']) {

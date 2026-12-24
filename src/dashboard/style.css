@@ -736,6 +736,13 @@ dialog.test pre {
   .session-head {
     flex-wrap: wrap;
   }
+  .session-title {
+    flex-basis: calc(100% - 60px);
+  }
+  .session-head > .button:not(.quiet) {
+    flex: 1;
+    justify-content: center;
+  }
   .watch {
     grid-template-columns: minmax(0, 1fr);
   }

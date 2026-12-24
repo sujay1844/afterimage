@@ -1,4 +1,4 @@
-import { frameDocument, isElement, isTag, type Root, walk } from '../shared/dom.ts'
+import { frameDocument, isElement, isTag, layerOf, type Root, walk } from '../shared/dom.ts'
 import type { Mirror } from '../shared/mirror.ts'
 import type {
   ConstructedSheet,
@@ -28,6 +28,7 @@ export class PageBuilder {
   readonly mirror: Mirror
   private readonly css = new Map<number, string>()
   private readonly sheets = new Map<string, CSSStyleSheet>()
+  private pendingLayers: { element: Element; layer: ElementState['layer'] }[] = []
   private pendingFrames: { host: Element; root: SerializedDocument }[] = []
 
   constructor(target: Document, mirror: Mirror) {
@@ -40,6 +41,7 @@ export class PageBuilder {
     this.css.clear()
     this.sheets.clear()
     this.pendingFrames = []
+    this.pendingLayers = []
     this.setSheets([{ id: PLAYER_SHEET, css: PLAYER_CSS }, ...sheets])
     this.fillDocument(this.target, serialized)
   }
@@ -61,13 +63,14 @@ export class PageBuilder {
     this.adopt(shadow, root.adopted ?? [])
   }
 
-  /** A frame only has a document once it is part of the page. */
-  fillFrames(): void {
+  /** Frames only have a document, and dialogs can only be opened, once they are part of the page. */
+  finish(): void {
     while (this.pendingFrames.length > 0) {
       const { host, root } = this.pendingFrames.shift()!
       const document = frameDocument(host)
       if (document) this.fillDocument(document, root)
     }
+    for (const { element, layer } of this.pendingLayers.splice(0)) writeLayer(element, layer)
   }
 
   setSheets(sheets: ConstructedSheet[]): void {
@@ -98,7 +101,7 @@ export class PageBuilder {
     this.mirror.set(document, serialized.id)
     for (const child of serialized.childNodes) document.append(this.build(child, document))
     this.adopt(document, serialized.adopted ?? [])
-    this.fillFrames()
+    this.finish()
   }
 
   /** A constructed stylesheet can only be used in the document that created it. */
@@ -143,6 +146,7 @@ export class PageBuilder {
     else if (isTag(element, 'style')) element.replaceChildren(...rewriteStyleText(element))
     if (root) this.attachRoot(element, root)
     if (state) writeState(element, state)
+    if (state?.layer) this.pendingLayers.push({ element, layer: state.layer })
     return element
   }
 }
@@ -182,6 +186,19 @@ export function writeState(element: Element, state: ElementState): void {
   for (const key of STATE_KEYS) {
     if (state[key] !== undefined) Object.assign(element, { [key]: state[key] })
   }
+}
+
+export function writeLayer(element: Element, layer: ElementState['layer']): void {
+  if (!element.isConnected || layer === undefined || layer === (layerOf(element) ?? null)) return
+  const focused = document.activeElement as HTMLElement | null
+  if (isTag(element, 'dialog') && layer === 'modal') {
+    element.removeAttribute('open')
+    element.showModal()
+  } else if (element.hasAttribute('popover')) {
+    ;(element as HTMLElement).togglePopover(layer === 'popover')
+  }
+  // Opening a dialog moves the focus into it, away from whoever is watching.
+  if (document.activeElement !== focused) focused?.focus()
 }
 
 export function getElement(id: number, mirror: Mirror): Element | undefined {

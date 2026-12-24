@@ -52,6 +52,28 @@ describe('DOM changes', () => {
     expect(outline(target)).toEqual(outline(source))
   })
 
+  test('opens dialogs and popovers above the page, also in a snapshot', async () => {
+    const html = '<!DOCTYPE html><dialog>Sure?</dialog><div popover>Menu</div>'
+    const isShown = (page: Document) => [
+      page.querySelector('dialog')!.matches(':modal'),
+      page.querySelector('[popover]')!.matches(':popover-open'),
+    ]
+    const { source, target } = mirrorPage(html)
+    source.querySelector('dialog')!.showModal()
+    source.querySelector<HTMLElement>('[popover]')!.showPopover()
+    await wait(50)
+    expect(isShown(target)).toEqual([true, true])
+    const focused = document.activeElement
+    expect(isShown(mirrorPage(source).target)).toEqual([true, true])
+    expect(document.activeElement).toBe(focused)
+
+    source.querySelector<HTMLElement>('[popover]')!.hidePopover()
+    source.querySelector('dialog')!.close()
+    await wait(50)
+    expect(isShown(target)).toEqual([false, false])
+    expect(outline(target)).toEqual(outline(source))
+  })
+
   test('catches changes made while a node was detached', async () => {
     const { source, target } = mirrorPage(LIST)
     const item = source.querySelector('#a')!

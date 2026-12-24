@@ -77,7 +77,7 @@ function startRecording({ server, writeKey, ...options }: ClientOptions, user?: 
       if (controller.signal.aborted) return
       controller.abort()
       stopRecording()
-      transport.sendFinal()
+      transport.sendFinal({ isLeaving: true })
       sessionStorage.removeItem(OPEN_KEY)
     },
   }

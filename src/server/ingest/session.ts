@@ -20,6 +20,8 @@ export type Watcher = { onEvents(events: RecordedEvent[]): void; onEnd(): void }
 export class ActiveSession {
   readonly watchers = new Set<Watcher>()
   lastReceived = Date.now()
+  /** Whether the visitor closed the page, and has not opened another one yet. */
+  hasLeft = false
   /** When the batch we are waiting for was first missed. */
   private missingSince: number | null = null
   private readonly meta: StoredSession
@@ -122,6 +124,7 @@ export class ActiveSession {
     for (let batch = this.takeNext(); batch; batch = this.takeNext()) {
       this.meta.lastSequence = batch.sequence
       if (batch.user) this.meta.user = batch.user
+      this.hasLeft = batch.isLeaving === true
       for (const event of batch.events) this.process(event)
       for (const watcher of this.watchers) watcher.onEvents(batch.events)
     }
@@ -143,8 +146,9 @@ export class ActiveSession {
     this.lastCheckpoint ||= event.timestamp
     this.meta.eventCount++
     if (event.type === 'navigate') {
-      this.meta.url ||= event.url
-      this.meta.title ||= event.title
+      if (event.url !== this.meta.url) this.meta.pageCount++
+      this.meta.url = event.url
+      this.meta.title = event.title || this.meta.title
     }
 
     this.timeline.update(event, this.page.apply(event))
@@ -204,6 +208,7 @@ function newSession(id: string, userAgent: string): StoredSession {
     activeMs: 0,
     url: '',
     title: '',
+    pageCount: 0,
     userAgent,
     width: 0,
     height: 0,

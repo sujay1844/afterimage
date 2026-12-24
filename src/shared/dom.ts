@@ -20,6 +20,13 @@ export function isTag<Tag extends keyof HTMLElementTagNameMap>(
   return element.localName === tag
 }
 
+/** Null for elements that are where the layout puts them, undefined for ones that never leave it. */
+export function layerOf(element: Element): 'modal' | 'popover' | null | undefined {
+  if (isTag(element, 'dialog') && element.matches(':modal')) return 'modal'
+  if (element.matches('[popover]')) return element.matches(':popover-open') ? 'popover' : null
+  return isTag(element, 'dialog') ? null : undefined
+}
+
 /** Like parentNode, but steps out of shadow roots and frames. */
 export function parentAcrossRoots(node: Node): Node | null {
   if (node.parentNode) return node.parentNode

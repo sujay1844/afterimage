@@ -29,6 +29,8 @@ export type ElementState = {
   value?: string
   checked?: boolean
   selected?: boolean
+  /** Whether a dialog or popover is shown above everything else. */
+  layer?: 'modal' | 'popover' | null
 }
 
 export type SerializedElement = {

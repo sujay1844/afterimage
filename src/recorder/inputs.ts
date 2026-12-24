@@ -2,7 +2,7 @@ import { isElement, isTag } from '../shared/dom.ts'
 import { hookSetter } from './hooks.ts'
 import type { Recording, View } from './record.ts'
 
-const STATE_ATTRIBUTES = new Set(['value', 'checked', 'selected'])
+const STATE_ATTRIBUTES = new Set(['value', 'checked', 'selected', 'open'])
 /** Only keys that act on the page. Keys that type something are never recorded. */
 const ACTION_KEYS = new Set(['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 
@@ -35,6 +35,8 @@ export function watchInputs({ serializer, send, listen }: Recording) {
 
     watchDocument(document: Document, view: View): (() => void)[] {
       listen(document, 'input', (event) => sendState(event.composedPath()[0] as Element, true))
+      // Opening a popover changes nothing in the DOM.
+      listen(document, 'toggle', ({ target }) => isElement(target as Node) && sendState(target as Element))
       listen(document, 'reset', ({ target }) => {
         // The event fires before the fields are reset.
         setTimeout(() => Array.from((target as HTMLFormElement).elements, (element) => sendState(element)))

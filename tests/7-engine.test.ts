@@ -113,7 +113,7 @@ describe('text timeline', () => {
     const moments: TextMoment[] = []
     const page = new VirtualPage()
     const timeline = new TextTimeline((moment) => moments.push(moment))
-    events.forEach((event, index) => {
+    events.filter(({ type }) => type !== 'input').forEach((event, index) => {
       const timed = { ...event, timestamp: index * 1000 }
       timeline.update(timed, page.apply(timed))
     })

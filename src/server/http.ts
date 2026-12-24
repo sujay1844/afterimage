@@ -133,12 +133,12 @@ export function createHttpServer(options: ServerOptions): Server {
     sendJson(response, { isWatched: received.session.watchers.size > 0 } satisfies IngestReply)
   }
 
-  function listSessions(_request: IncomingMessage, response: ServerResponse, _params: Params, { searchParams }: URL) {
+  async function listSessions(_request: IncomingMessage, response: ServerResponse, _params: Params, { searchParams }: URL) {
     const filter = searchParams.get('filter') ?? 'all'
     if (!Object.hasOwn(FILTERS, filter)) throw new HttpError(400, 'Unknown filter')
     const before = Number(searchParams.get('before')) || Number.MAX_SAFE_INTEGER
     const sessions = store.list({ filter: filter as keyof typeof FILTERS, before, limit: 100 })
-    sendJson(response, sessions.map(withStatus))
+    sendJson(response, await Promise.all(sessions.map(withStatus)))
   }
 
   async function getSession(_request: IncomingMessage, response: ServerResponse, { id = '' }: Params) {
@@ -147,7 +147,7 @@ export function createHttpServer(options: ServerOptions): Server {
     if (!session) throw new HttpError(404, 'No such session')
     const activity = store.activity(id)
     sendJson(response, {
-      ...withStatus(session),
+      ...(await withStatus(session)),
       markers: store.markers(id),
       blocks: store.blocks(id).map(({ ordinal, kind, from, to, length }) => ({ ordinal, kind, from, to, length })),
       activity: toSlices(activity, session.endedAt - session.startedAt),
@@ -174,20 +174,20 @@ export function createHttpServer(options: ServerOptions): Server {
   }
 
   async function getSteps(_request: IncomingMessage, response: ServerResponse, { id = '' }: Params) {
-    sendJson(response, (await readSession(id)).steps)
+    sendJson(response, await readSteps(id))
   }
 
   async function getTest(request: IncomingMessage, response: ServerResponse, { id = '' }: Params) {
-    const { session, steps } = await readSession(id)
+    const steps = await readSteps(id)
+    const first = steps.find((step) => step.kind === 'navigate')
     const source = `http://${request.headers.host}/sessions/${id}`
-    const test = toPlaywrightTest(steps, { title: session.title || 'Recorded session', source })
+    const test = toPlaywrightTest(steps, { title: first?.title || 'Recorded session', source })
     response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end(test)
   }
 
-  async function readSession(id: string) {
+  async function readSteps(id: string) {
     if (pipeline.isActive(id)) await pipeline.save()
-    const session = store.get(id)
-    if (!session) throw new HttpError(404, 'No such session')
+    if (!store.get(id)) throw new HttpError(404, 'No such session')
     const page = new VirtualPage()
     const reader = new StepReader(page)
     for (const block of store.blocks(id)) {
@@ -197,7 +197,7 @@ export function createHttpServer(options: ServerOptions): Server {
         reader.read(event)
       }
     }
-    return { session, steps: reader.steps }
+    return reader.steps
   }
 
   /** Streams the page as it is now, followed by every event as it arrives. */
@@ -220,17 +220,17 @@ export function createHttpServer(options: ServerOptions): Server {
     request.on('close', () => session.watchers.delete(watcher))
   }
 
-  function search(_request: IncomingMessage, response: ServerResponse, _params: Params, { searchParams }: URL) {
+  async function search(_request: IncomingMessage, response: ServerResponse, _params: Params, { searchParams }: URL) {
     const hits = Object.groupBy(store.search(searchParams.get('q') ?? '', MAX_HITS), ({ sessionId }) => sessionId)
-    const results = Object.entries(hits).flatMap(([id, found]): SearchResult[] => {
+    const results = Object.entries(hits).map(async ([id, found]): Promise<SearchResult | null> => {
       const session = store.summary(id)
-      return session ? [{ session: withStatus(session), hits: found!.toSorted((a, b) => a.from - b.from) }] : []
+      return session ? { session: await withStatus(session), hits: found!.toSorted((a, b) => a.from - b.from) } : null
     })
-    sendJson(response, results)
+    sendJson(response, (await Promise.all(results)).filter((result) => result !== null))
   }
 
-  function withStatus(session: Omit<SessionSummary, 'isLive'>): SessionSummary {
-    return { ...session, isLive: pipeline.isActive(session.id) }
+  async function withStatus(session: Omit<SessionSummary, 'isLive'>): Promise<SessionSummary> {
+    return { ...session, isLive: await pipeline.isLive(session.id) }
   }
 
   async function sendFile(pathname: string, response: ServerResponse) {

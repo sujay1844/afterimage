@@ -1,4 +1,4 @@
-import { frameDocument, isDocument, isElement, isTag, type Root, walk } from '../shared/dom.ts'
+import { frameDocument, isDocument, isElement, isTag, layerOf, type Root, walk } from '../shared/dom.ts'
 import { Mirror } from '../shared/mirror.ts'
 import type {
   ConstructedSheet,
@@ -84,7 +84,11 @@ export class Serializer {
   state(element: Element, isMasked = this.privacy.isInsideMask(element)): ElementState | undefined {
     if (isTag(element, 'option')) return { selected: element.selected }
     if (isTag(element, 'textarea')) return { value: this.privacy.fieldValue(element, element.value, isMasked) }
-    if (!isTag(element, 'input') || element.type === 'file') return undefined
+    if (!isTag(element, 'input')) {
+      const layer = layerOf(element)
+      return layer === undefined ? undefined : { layer }
+    }
+    if (element.type === 'file') return undefined
     if (element.type === 'checkbox' || element.type === 'radio') return { checked: element.checked }
     return { value: this.privacy.fieldValue(element, element.value, isMasked) }
   }

@@ -6,6 +6,8 @@ export type Batch = {
   sequence: number
   events: RecordedEvent[]
   user?: string
+  /** The page is being closed or left. */
+  isLeaving?: true
 }
 
 export type IngestReply = {
@@ -24,8 +26,10 @@ export type SessionSummary = {
   startedAt: number
   endedAt: number
   activeMs: number
+  /** Address and title of the last page. */
   url: string
   title: string
+  pageCount: number
   userAgent: string
   width: number
   height: number

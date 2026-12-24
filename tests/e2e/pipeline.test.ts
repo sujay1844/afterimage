@@ -77,7 +77,8 @@ test('keeps one session across pages, and loses nothing when a page closes', asy
   await expect.poll(() => backend.store.search('teapot', 10).length, { timeout: 8000 }).toBe(3)
   const urls = backend.store.markers(id).filter(({ kind }) => kind === 'navigate')
   expect(urls.map(({ label }) => label)).toEqual(['/site/index.html', '/site/index.html?page=2'])
-  expect(backend.store.get(id)).toMatchObject({ gapCount: 0, clickCount: 4 })
+  expect(backend.store.get(id)).toMatchObject({ gapCount: 0, clickCount: 4, pageCount: 2 })
+  expect(await backend.pipeline.isLive(id)).toBe(false)
 })
 
 test('gives a duplicated tab a session of its own', async () => {

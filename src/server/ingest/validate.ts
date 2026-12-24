@@ -17,7 +17,13 @@ const nullable = (check: Check): Check => (value) => value === null || check(val
 const shape = (checks: Record<string, Check>): Check => (value) =>
   isObject(value) && Object.entries(checks).every(([name, check]) => check(value[name]))
 
-const isState = shape({ value: optional(isString) })
+const isFlag: Check = (value) => typeof value === 'boolean'
+const isState = shape({
+  value: optional(isString),
+  checked: optional(isFlag),
+  selected: optional(isFlag),
+  layer: optional((value) => value === null || value === 'modal' || value === 'popover'),
+})
 const isSheet = shape({ id: isNumber, css: isString })
 const isOffset: Check = (value) => Array.isArray(value) && value.length === 2 && value.every(isNumber)
 
@@ -108,6 +114,7 @@ export function isBatch(value: unknown): value is Batch {
     Number.isSafeInteger(value.sequence) &&
     (value.sequence as number) > 0 &&
     optional((user) => typeof user === 'string' && user.length <= MAX_USER_LENGTH)(value.user) &&
+    optional((isLeaving) => isLeaving === true)(value.isLeaving) &&
     listOf(isEvent)(value.events)
   )
 }

@@ -67,9 +67,9 @@ export class Transport {
   }
 
   /** Called when the page may be gone in a moment, so there is no time to wait for anything. */
-  sendFinal(): void {
+  sendFinal({ isLeaving }: { isLeaving?: true } = {}): void {
     if (this.isStopped) return
-    this.pack()
+    this.pack(isLeaving)
     const total = this.queue.reduce((bytes, { body }) => bytes + body.length, 0)
     // Characters outside ASCII take up to three bytes.
     if (total * 3 <= MAX_FINAL_BYTES || new Blob(this.queue.map(({ body }) => body)).size <= MAX_FINAL_BYTES) {
@@ -89,11 +89,12 @@ export class Transport {
     }, delay)
   }
 
-  private pack(): void {
-    if (this.events.length === 0) return
+  private pack(isLeaving?: true): void {
+    if (this.events.length === 0 && !isLeaving) return
     this.sequence++
     this.options.onSequence(this.sequence)
-    const { events, ...envelope } = { sessionId: this.options.sessionId, sequence: this.sequence, user: this.user, events: [] } satisfies Batch
+    const { sessionId } = this.options
+    const envelope = { sessionId, sequence: this.sequence, user: this.user, isLeaving } satisfies Omit<Batch, 'events'>
     const body = `${JSON.stringify(envelope).slice(0, -1)},"events":[${this.events.join(',')}]}`
     this.queue.push({ sequence: this.sequence, body })
     this.queueBytes += body.length

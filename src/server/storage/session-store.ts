@@ -24,7 +24,7 @@ export type SessionUpdate = { session: StoredSession; blocks: NewBlock[]; marker
 type BlockRow = BlockInfo & { object: string; offset: number }
 
 const SESSION_COLUMNS = `
-  id, user, started_at AS startedAt, ended_at AS endedAt, active_ms AS activeMs, url, title, user_agent AS userAgent,
+  id, user, started_at AS startedAt, ended_at AS endedAt, active_ms AS activeMs, url, title, page_count AS pageCount, user_agent AS userAgent,
   width, height, event_count AS eventCount, click_count AS clickCount, error_count AS errorCount,
   rage_count AS rageCount, dead_count AS deadCount, gap_count AS gapCount, last_sequence AS lastSequence`
 const STORED_BYTES = '(SELECT coalesce(sum(length), 0) FROM blocks WHERE session_id = sessions.id) AS storedBytes'
@@ -199,7 +199,7 @@ export class SessionStore {
 
   private saveUpdate({ session, markers, moments, activity }: SessionUpdate): void {
     this.database.run(
-      `INSERT OR REPLACE INTO sessions VALUES (:id, :user, :startedAt, :endedAt, :activeMs, :url, :title, :userAgent,
+      `INSERT OR REPLACE INTO sessions VALUES (:id, :user, :startedAt, :endedAt, :activeMs, :url, :title, :pageCount, :userAgent,
         :width, :height, :eventCount, :clickCount, :errorCount, :rageCount, :deadCount, :gapCount, :lastSequence)`,
       session,
     )

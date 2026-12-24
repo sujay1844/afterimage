@@ -97,6 +97,7 @@ function normalize(text: string): string {
 }
 
 function affectsDescendants(event: RecordedEvent, node: PageNode): boolean {
+  if (event.type === 'input') return event.state.layer !== undefined
   if (event.type === 'snapshot') return true
   if (event.type !== 'mutation') return false
   const wasPlaced = event.adds?.some((add) => (typeof add.node === 'number' ? add.node : add.node.id) === node.id)
@@ -121,9 +122,10 @@ function isReadable(block: PageNode): boolean {
 }
 
 /** Only sees what the markup says. Elements hidden by a stylesheet still count as readable. */
-export function isUnreadable({ type, tagName, attributes }: PageNode): boolean {
+export function isUnreadable({ type, tagName, attributes, state }: PageNode): boolean {
   if (type !== 'element') return false
   if (UNREADABLE_TAGS.has(tagName) || 'hidden' in attributes) return true
   if (tagName === 'dialog' && !('open' in attributes)) return true
+  if ('popover' in attributes && state?.layer !== 'popover') return true
   return /display:\s*none|visibility:\s*hidden/.test(attributes.style ?? '')
 }

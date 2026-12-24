@@ -63,7 +63,9 @@ export function SessionRow({ session }: { session: SessionSummary }) {
       </span>
       <span className="where">
         <strong>{session.title || 'Untitled page'}</strong>
-        <span>{pathOf(session.url)}</span>
+        <span>
+          {plural(session.pageCount, 'page')}, last {pathOf(session.url)}
+        </span>
       </span>
       <span className="device">{formatDevice(session)}</span>
       <Signals session={session} />
