@@ -58,6 +58,8 @@ const EVENT_CHECKS: Record<EventData['type'], Check> = {
     width: isNumber,
     height: isNumber,
     scroll: mapOf(isOffset),
+    focus: optional(isNumber),
+    pointer: optional(isOffset),
   }),
   mutation: shape({
     sheets: optional(listOf(isSheet)),

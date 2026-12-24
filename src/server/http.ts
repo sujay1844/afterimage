@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, join, normalize } from 'node:path'
 import { gunzipSync, zstdDecompressSync } from 'node:zlib'
-import type { IngestReply, LiveMessage, SearchResult, SessionDetail, SessionSummary } from '../shared/protocol.ts'
+import type { IngestReply, LiveMessage, Period, SearchResult, SessionDetail, SessionSummary } from '../shared/protocol.ts'
 import { ACTIVITY_BUCKET, type Watcher } from './ingest/session.ts'
 import type { Pipeline } from './ingest/pipeline.ts'
 import { isBatch } from './ingest/validate.ts'
@@ -12,6 +12,7 @@ import { FILTERS, type SessionStore } from './storage/session-store.ts'
 const MAX_BODY = 10 * 1024 * 1024
 const MAX_DECODED_BODY = 64 * 1024 * 1024
 const ACTIVITY_SLICES = 120
+const MIN_IDLE = 5000
 const MAX_HITS = 200
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -136,11 +137,13 @@ export function createHttpServer(options: ServerOptions): Server {
     if (pipeline.isActive(id)) await pipeline.save()
     const session = store.summary(id)
     if (!session) throw new HttpError(404, 'No such session')
+    const activity = store.activity(id)
     sendJson(response, {
       ...withStatus(session),
       markers: store.markers(id),
       blocks: store.blocks(id).map(({ ordinal, kind, from, to, length }) => ({ ordinal, kind, from, to, length })),
-      activity: toSlices(store.activity(id), session.endedAt - session.startedAt),
+      activity: toSlices(activity, session.endedAt - session.startedAt),
+      idle: findIdle(activity, session),
     } satisfies SessionDetail)
   }
 
@@ -243,6 +246,14 @@ function toSlices(activity: { bucket: number; count: number }[], duration: numbe
   }
   const highest = Math.max(...slices, 1)
   return slices.map((count) => count / highest)
+}
+
+function findIdle(activity: { bucket: number }[], { startedAt, endedAt }: SessionSummary | Omit<SessionSummary, 'isLive'>): Period[] {
+  const active = activity.map(({ bucket }) => startedAt + bucket * ACTIVITY_BUCKET)
+  const ends = [startedAt, ...active.map((from) => from + ACTIVITY_BUCKET)]
+  return [...active, endedAt]
+    .map((to, index) => ({ from: ends[index]!, to }))
+    .filter(({ from, to }) => to - from >= MIN_IDLE)
 }
 
 function sendJson(response: ServerResponse, value: unknown, status = 200): void {

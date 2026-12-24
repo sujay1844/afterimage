@@ -40,6 +40,8 @@ export type SessionSummary = {
   isLive: boolean
 }
 
+export type Period = { from: number; to: number }
+
 export type BlockInfo = {
   ordinal: number
   /** A checkpoint holds one snapshot that sums up every block before it. */
@@ -54,6 +56,8 @@ export type SessionDetail = SessionSummary & {
   blocks: BlockInfo[]
   /** User activity per slice of the session, from 0 to 1. */
   activity: number[]
+  /** Stretches in which the user did nothing. */
+  idle: Period[]
 }
 
 export type SearchHit = { sessionId: string; nodeId: number; text: string; from: number; to: number }

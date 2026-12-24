@@ -11,8 +11,14 @@ import type {
 } from '../shared/types.ts'
 
 const STATE_KEYS = ['value', 'checked', 'selected'] as const
-/** Lets the player show hover styles, by giving elements under the recorded cursor a class of that name. */
-const HOVER = /:hover\b/g
+/** Lets the player show these states where the recorded user caused them, by setting an attribute. */
+const USER_STATE = /(?<!\\):(hover|focus-visible|focus-within|focus)\b/g
+/** The recording says where everything was scrolled to, so the browser must not add ideas of its own. */
+const PLAYER_CSS = `
+  * { overflow-anchor: none !important; scroll-behavior: auto !important }
+  noscript { display: none !important }
+`
+const PLAYER_SHEET = -1
 /** Attributes that would make the replay load or run something, instead of showing what was recorded. */
 const FRAME_ATTRIBUTES = new Set(['src', 'srcdoc', 'sandbox', 'allow', 'csp'])
 
@@ -34,7 +40,7 @@ export class PageBuilder {
     this.css.clear()
     this.sheets.clear()
     this.pendingFrames = []
-    this.setSheets(sheets)
+    this.setSheets([{ id: PLAYER_SHEET, css: PLAYER_CSS }, ...sheets])
     this.fillDocument(this.target, serialized)
   }
 
@@ -73,7 +79,7 @@ export class PageBuilder {
 
   adopt(root: Root, ids: number[]): void {
     const document = 'host' in root ? root.ownerDocument : root
-    root.adoptedStyleSheets = ids.flatMap((id) => this.sheetFor(id, document) ?? [])
+    root.adoptedStyleSheets = [PLAYER_SHEET, ...ids].flatMap((id) => this.sheetFor(id, document) ?? [])
   }
 
   /** Drops a removed subtree from the mirror. */
@@ -142,7 +148,7 @@ export class PageBuilder {
 }
 
 export function rewriteCss(css: string): string {
-  return css.replace(HOVER, ':is(:hover,.\\:hover)')
+  return css.replace(USER_STATE, ':is(:$1,[data-replay-$1])')
 }
 
 /** Leaves the text nodes in place when there is nothing to rewrite. */
@@ -158,15 +164,17 @@ function toDoctypeHtml({ name, publicId, systemId }: SerializedDoctype): string 
 }
 
 export function writeAttribute(element: Element, name: string, value: string | null): void {
-  if (!isHarmless(element, name.toLowerCase())) return
+  if (!isHarmless(element, name.toLowerCase(), value)) return
   if (value === null) element.removeAttribute(name)
   else element.setAttribute(name, value)
 }
 
-function isHarmless(element: Element, name: string): boolean {
+function isHarmless(element: Element, name: string, value: string | null): boolean {
   if (name.startsWith('on')) return false
   if (element.localName === 'script') return name !== 'type' && name !== 'src'
   if (element.localName === 'iframe') return !FRAME_ATTRIBUTES.has(name)
+  // Stylesheets are the only links that matter here. Preloads would download files for nothing.
+  if (element.localName === 'link' && name === 'rel') return /\bstylesheet\b/i.test(value ?? '')
   return true
 }
 

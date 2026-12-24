@@ -88,6 +88,10 @@ export type PageSnapshot = {
   height: number
   /** Scroll offsets by node id, for everything that is not at the top. */
   scroll: Record<number, [x: number, y: number]>
+  /** The focused element. */
+  focus?: number
+  /** Where the cursor is, if that is known. */
+  pointer?: [x: number, y: number]
 }
 
 /** Events that change what the page looks like. */

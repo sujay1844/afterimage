@@ -11,6 +11,9 @@ const MAX_WAITING_BYTES = 20 * 1024 * 1024
 const MAX_RETRY_DELAY = 30_000
 const STORAGE_KEY = 'replay:unsent'
 
+/** Taken before the recorder starts listening to fetch, so that our own requests are not recorded. */
+const sendRequest = globalThis.fetch.bind(globalThis)
+
 type Packed = { sequence: number; body: string }
 
 export type TransportOptions = {
@@ -71,7 +74,7 @@ export class Transport {
     // Characters outside ASCII take up to three bytes.
     if (total * 3 <= MAX_FINAL_BYTES || new Blob(this.queue.map(({ body }) => body)).size <= MAX_FINAL_BYTES) {
       for (const { body } of this.queue) {
-        void fetch(this.options.endpoint, { method: 'POST', body, keepalive: true }).catch(() => {})
+        void sendRequest(this.options.endpoint, { method: 'POST', body, keepalive: true }).catch(() => {})
       }
     }
     storeUnsent(this.options.sessionId, this.queue)
@@ -128,7 +131,7 @@ export class Transport {
 
   private async send(body: string): Promise<Response | null> {
     const compressed = await new Response(new Blob([body]).stream().pipeThrough(new CompressionStream('gzip'))).blob()
-    return fetch(this.options.endpoint, {
+    return sendRequest(this.options.endpoint, {
       method: 'POST',
       body: compressed,
       headers: { 'Content-Encoding': 'gzip', 'Content-Type': 'application/json' },

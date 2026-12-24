@@ -50,6 +50,8 @@ export class VirtualPage {
   document: PageNode | null = null
   width = 0
   height = 0
+  private focus: number | null = null
+  private pointer: [x: number, y: number] | undefined
   private nodes = new Map<number, PageNode>()
   private sheets = new Map<number, string>()
   private scroll = new Map<number, [x: number, y: number]>()
@@ -79,6 +81,17 @@ export class VirtualPage {
       case 'resize':
         this.width = event.width
         this.height = event.height
+        break
+      case 'focus':
+        this.focus = event.id
+        break
+      case 'click':
+        this.pointer = [event.x, event.y]
+        break
+      case 'mouse': {
+        const [x, y] = event.points.at(-1) ?? this.pointer ?? [0, 0]
+        this.pointer = [x, y]
+      }
     }
     return { isReset: false, changed: [], removed: [] }
   }
@@ -92,15 +105,20 @@ export class VirtualPage {
       width: this.width,
       height: this.height,
       scroll: Object.fromEntries([...this.scroll].filter(([, [x, y]]) => x !== 0 || y !== 0)),
+      focus: this.focus ?? undefined,
+      pointer: this.pointer,
     }
   }
 
-  private load({ document, sheets, width, height, scroll }: PageSnapshot): void {
+  private load({ document, sheets, width, height, scroll, focus, pointer }: PageSnapshot): void {
     this.nodes.clear()
     this.sheets = new Map(sheets.map(({ id, css }) => [id, css]))
     this.scroll = new Map(Object.entries(scroll).map(([id, offset]) => [Number(id), offset]))
     this.width = width
     this.height = height
+    this.focus = focus ?? null
+    // A new page does not say where the cursor is, but it will not have moved.
+    this.pointer = pointer ?? this.pointer
     this.document = this.buildRoot(document, null)
   }
 
