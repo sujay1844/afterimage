@@ -20,6 +20,7 @@ export default defineConfig({
         },
       },
       { test: { name: 'server', include: ['tests/server/*.test.ts'], environment: 'node' } },
+      { test: { name: 'e2e', include: ['tests/e2e/*.test.ts'], environment: 'node', testTimeout: 40_000 } },
     ],
   },
 })

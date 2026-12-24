@@ -201,8 +201,10 @@ describe('playing', () => {
       await wait(100)
       player.follow([{ ...page(count), timestamp: now + count * 100 }])
     }
-    expect(Number(textOf(player))).toBeGreaterThan(0)
-    player.follow([{ ...page(11), timestamp: now + 5000 }])
-    await expect.poll(() => textOf(player), { timeout: 3000 }).toBe('10')
+    const shown = Number(textOf(player))
+    expect(shown).toBeGreaterThan(0)
+    expect(shown).toBeLessThan(10)
+    // Nothing else happens, and still the last change has to show up.
+    await expect.poll(() => textOf(player), { timeout: 2000 }).toBe('10')
   })
 })

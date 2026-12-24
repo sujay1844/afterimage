@@ -140,7 +140,9 @@ export class Player {
     this.recording.to = events.at(-1)!.timestamp
     if (this.isLive) return
     this.isLive = true
-    this.position = this.recording.from = events[0]!.timestamp
+    this.position = this.recording.to
+    this.applyQueue()
+    this.position -= LIVE_DELAY
     this.play()
   }
 
@@ -161,7 +163,8 @@ export class Player {
     const limit = Math.min(this.loadedUntil, idle?.to ?? Number.POSITIVE_INFINITY)
     this.position = Math.min(this.position + elapsed * speed, limit)
     // After falling behind a live session, catch up at once instead of staying behind.
-    if (this.isLive) this.position = Math.max(this.position, this.recording.to - 3 * LIVE_DELAY)
+    const isBehind = this.isLive && this.recording.to - this.position > 3 * LIVE_DELAY
+    if (isBehind) this.position = this.recording.to - LIVE_DELAY
     this.applyQueue()
     this.stage.movePointer(this.pointer.at(this.position))
     void this.fill()
@@ -172,7 +175,7 @@ export class Player {
 
   /** Everything up to here can be played without waiting. */
   private get loadedUntil(): number {
-    if (this.isLive) return this.recording.to - LIVE_DELAY
+    if (this.isLive) return Number.POSITIVE_INFINITY
     return this.recording.blocks[this.nextBlock]?.from ?? this.recording.to
   }
 
