@@ -28,11 +28,10 @@ export class Mirror {
     this.nextId = Math.max(this.nextId, id + 1)
   }
 
-  /** Drops a removed subtree. An id that has since been given to a newer node is left alone. */
-  forget(node: Node): void {
+  /** Drops one node. An id that has since been given to a newer node is left alone. */
+  delete(node: Node): void {
     const id = this.getId(node)
     if (id !== undefined && this.nodes.get(id) === node) this.nodes.delete(id)
     this.ids.delete(node)
-    node.childNodes.forEach((child) => this.forget(child))
   }
 }

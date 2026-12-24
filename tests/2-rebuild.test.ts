@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import shopPage from '../playground/page.html?raw'
-import { Mirror } from '../src/mirror'
-import { rebuild } from '../src/rebuild'
-import type { SerializedElement } from '../src/types'
-import { allNodes, openPage, replay } from './helpers'
+import { Mirror } from '../src/shared/mirror.ts'
+import { PageBuilder } from '../src/replayer/rebuild.ts'
+import type { SerializedElement } from '../src/shared/types.ts'
+import { allNodes, openPage, replay } from './helpers.ts'
 
 declare global {
   interface Window {
@@ -125,7 +125,8 @@ describe('safety', () => {
     ['markup hidden in form state', { state: { innerHTML: '<img src="x:" onerror="parent.sideEffects++">' } }],
   ])('ignores %s in a tampered recording', async (_name, tampering) => {
     const element = { type: 'element', id: 3, tagName: 'div', attributes: {}, childNodes: [], ...tampering }
-    rebuild({ type: 'document', id: 1, childNodes: [element as SerializedElement] }, openPage(), new Mirror())
+    const page = new PageBuilder(openPage(), new Mirror())
+    page.rebuild({ type: 'document', id: 1, childNodes: [element as SerializedElement] })
     await new Promise((resolve) => setTimeout(resolve, 100))
 
     expect(window.sideEffects).toBe(0)

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
-import { Mirror } from '../src/mirror'
-import { snapshot } from '../src/snapshot'
-import { allNodes, findElement, flatten, openPage } from './helpers'
+import { Mirror } from '../src/shared/mirror.ts'
+import { snapshot } from '../src/recorder/serialize.ts'
+import { allNodes, findElement, flatten, openPage } from './helpers.ts'
 
 const PAGE = `<!DOCTYPE html>
 <html lang="en">

@@ -1,6 +1,13 @@
-import type { Mirror } from './mirror'
-import { isElement, isTag, readAttribute, readCss, readText, serializeNode, toAbsoluteCss } from './snapshot'
-import type { DomChanges } from './types'
+import { isElement, isTag, parentAcrossRoots, type Root } from '../shared/dom.ts'
+import type { DomChanges } from '../shared/types.ts'
+import { readCss, type Serializer, toAbsoluteCss } from './serialize.ts'
+
+/** Changes that the browser does not report as mutation records. */
+export class PendingChanges {
+  hosts = new Set<Element>()
+  styles = new Set<Element>()
+  adopters = new Set<Root>()
+}
 
 /**
  * Reduces a batch of mutation records to its net effect.
@@ -8,17 +15,28 @@ import type { DomChanges } from './types'
  * By the time the records arrive, the DOM has already reached its final state. So they only tell us which nodes were
  * touched, and the current DOM tells us where those nodes ended up.
  */
-export function toDomChanges(records: MutationRecord[], source: Document, mirror: Mirror): DomChanges {
-  const { touched, attributes, texts, styles } = groupRecords(records, mirror)
+export function toDomChanges(
+  records: MutationRecord[],
+  pending: PendingChanges,
+  source: Document,
+  serializer: Serializer,
+  onForget: (node: Node) => void,
+): DomChanges {
+  const { mirror, privacy } = serializer
+  const { touched, attributes, texts, styles } = groupRecords(records, pending, mirror.delete.bind(mirror))
 
   const isKnown = (node: Node) => mirror.getId(node) !== undefined
   // Nodes below a new ancestor are not reachable, because serializing that ancestor already includes them.
   const isReachable = (node: Node) => {
-    let parent = node.parentNode
-    while (parent && parent !== source && isKnown(parent)) parent = parent.parentNode
+    let parent = parentAcrossRoots(node)
+    while (parent && parent !== source && isKnown(parent)) {
+      if (isElement(parent) && privacy.isBlocked(parent)) return false
+      parent = parentAcrossRoots(parent)
+    }
     return parent === source
   }
-  const isUpdatable = (node: Node) => isKnown(node) && isReachable(node)
+  const isUpdatable = (node: Node) =>
+    isKnown(node) && isReachable(node) && !(isElement(node) && privacy.isBlocked(node))
 
   // Serializing gives new nodes an id, so everything that depends on who is known has to be decided first.
   const known = new Set([...touched].filter(isKnown))
@@ -27,39 +45,48 @@ export function toDomChanges(records: MutationRecord[], source: Document, mirror
     // Moving a <style> makes the browser parse it again, which drops the rules added by JavaScript.
     if (placeable.has(node) && isElement(node)) findStyles(node).forEach((style) => styles.add(style))
   }
+  const updatedHosts = [...pending.hosts].filter(isUpdatable)
   const updatedAttributes = [...attributes].filter(([element]) => isUpdatable(element))
   const updatedTexts = [...texts].filter(isUpdatable)
   const updatedStyles = [...styles].filter(isUpdatable)
+  const updatedAdopters = [...pending.adopters].filter((root) => root === source || isUpdatable(root))
 
-  const changes: DomChanges = {
-    removes: Array.from(known, (node) => mirror.getId(node)!),
+  const id = (node: Node) => mirror.getId(node)!
+  const changes: Required<Omit<DomChanges, 'sheets'>> = {
+    removes: Array.from(known, id),
     adds: inInsertionOrder(placeable).map((node) => ({
-      parentId: mirror.getId(node.parentNode!)!,
-      nextId: node.nextSibling && mirror.getId(node.nextSibling)!,
-      node: known.has(node) ? mirror.getId(node)! : serializeNode(node, mirror),
+      parentId: id(node.parentNode!),
+      nextId: node.nextSibling && id(node.nextSibling),
+      node: known.has(node) ? id(node) : serializer.node(node),
     })),
+    roots: updatedHosts.flatMap((host) => {
+      const root = serializer.rootOf(host)
+      return root ? { hostId: id(host), root: serializer.root(root) } : []
+    }),
     attributes: updatedAttributes.map(([element, names]) => ({
-      id: mirror.getId(element)!,
-      values: Object.fromEntries(Array.from(names, (name) => [name, readAttribute(element, name)])),
+      id: id(element),
+      values: Object.fromEntries(Array.from(names, (name) => [name, serializer.attribute(element, name)])),
     })),
-    texts: updatedTexts.map((node) => ({ id: mirror.getId(node)!, text: readText(node) })),
+    texts: updatedTexts.map((node) => ({ id: id(node), text: serializer.text(node) })),
     styles: updatedStyles.map((style) => ({
-      id: mirror.getId(style)!,
+      id: id(style),
       css: readCss(style) ?? toAbsoluteCss(style.textContent, style.baseURI),
     })),
+    adopted: updatedAdopters.map((root) => ({ rootId: id(root), sheetIds: serializer.adopted(root) ?? [] })),
   }
 
   for (const node of touched) {
-    if (!source.contains(node)) mirror.forget(node)
+    if (!isInside(node, source)) serializer.forget(node, onForget)
   }
-  return changes
+  const filled = Object.entries({ sheets: serializer.takeNewSheets(), ...changes }).filter(([, list]) => list.length > 0)
+  return Object.fromEntries(filled)
 }
 
-function groupRecords(records: MutationRecord[], mirror: Mirror) {
+function groupRecords(records: MutationRecord[], pending: PendingChanges, forget: (node: Node) => void) {
   const touched = new Set<Node>()
   const attributes = new Map<Element, Set<string>>()
   const texts = new Set<Node>()
-  const styles = new Set<Element>()
+  const styles = new Set(pending.styles)
 
   for (const { type, target, attributeName, addedNodes, removedNodes } of records) {
     if (type === 'attributes') {
@@ -70,7 +97,7 @@ function groupRecords(records: MutationRecord[], mirror: Mirror) {
     const style = [target, target.parentNode].find((node) => node && isElement(node) && isTag(node, 'style'))
     if (style) {
       styles.add(style as Element)
-      removedNodes.forEach((node) => mirror.forget(node))
+      removedNodes.forEach(forget)
       continue
     }
     if (type === 'characterData') texts.add(target)
@@ -82,6 +109,12 @@ function groupRecords(records: MutationRecord[], mirror: Mirror) {
 
 function findStyles(element: Element): Element[] {
   return isTag(element, 'style') ? [element] : [...element.querySelectorAll('style')]
+}
+
+function isInside(node: Node, source: Document): boolean {
+  let current: Node | null = node
+  while (current && current !== source) current = parentAcrossRoots(current)
+  return current === source
 }
 
 /** Orders nodes so that each one's next sibling is in place before the node itself is inserted. */

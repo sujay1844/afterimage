@@ -1,0 +1,66 @@
+import { isElement, isTag } from '../shared/dom.ts'
+import { hookSetter } from './hooks.ts'
+import type { Recording, View } from './record.ts'
+
+const STATE_ATTRIBUTES = new Set(['value', 'checked', 'selected'])
+/** Only keys that act on the page. Keys that type something are never recorded. */
+const ACTION_KEYS = new Set(['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
+
+export function watchInputs({ serializer, send, listen }: Recording) {
+  const { mirror } = serializer
+  const lastValues = new WeakMap<Element, string>()
+
+  const sendState = (element: Element) => {
+    if (isTag(element, 'select')) {
+      // Selecting an option clears the others, unless the select allows several.
+      for (const option of element.multiple ? element.options : element.selectedOptions) sendState(option)
+      return
+    }
+    const id = mirror.getId(element)
+    const state = id === undefined ? undefined : serializer.state(element)
+    if (id === undefined || !state) return
+    // Frameworks write the same value back after each keystroke.
+    if (state.value !== undefined && lastValues.get(element) === state.value) return
+    if (state.value !== undefined) lastValues.set(element, state.value)
+    send({ type: 'input', id, state })
+  }
+
+  return {
+    /** Until a field is edited, its attribute still decides its value. */
+    afterMutations(records: MutationRecord[]) {
+      for (const { attributeName, target } of records) {
+        if (attributeName && STATE_ATTRIBUTES.has(attributeName)) sendState(target as Element)
+      }
+    },
+
+    watchDocument(document: Document, view: View): (() => void)[] {
+      listen(document, 'input', (event) => sendState(event.composedPath()[0] as Element))
+      listen(document, 'reset', ({ target }) => {
+        // The event fires before the fields are reset.
+        setTimeout(() => Array.from((target as HTMLFormElement).elements, sendState))
+      })
+      listen(document, 'focusin', (event) => {
+        const id = mirror.getId(event.composedPath()[0] as Node)
+        if (id !== undefined) send({ type: 'focus', id })
+      })
+      listen<FocusEvent>(document, 'focusout', ({ relatedTarget }) => {
+        if (!relatedTarget) send({ type: 'focus', id: null })
+      })
+      listen<KeyboardEvent>(document, 'keydown', (event) => {
+        const target = event.composedPath()[0] as Node
+        const id = isElement(target) && ACTION_KEYS.has(event.key) ? mirror.getId(target) : undefined
+        if (id !== undefined) send({ type: 'key', id, key: event.key })
+      })
+
+      // Setting a property from JavaScript fires no event.
+      return [
+        hookSetter(view.HTMLInputElement.prototype, 'value', sendState),
+        hookSetter(view.HTMLInputElement.prototype, 'checked', sendState),
+        hookSetter(view.HTMLTextAreaElement.prototype, 'value', sendState),
+        hookSetter(view.HTMLSelectElement.prototype, 'value', sendState),
+        hookSetter(view.HTMLSelectElement.prototype, 'selectedIndex', sendState),
+        hookSetter(view.HTMLOptionElement.prototype, 'selected', sendState),
+      ]
+    },
+  }
+}

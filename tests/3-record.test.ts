@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { mirrorPage, openPage, outline, wait } from './helpers'
+import { mirrorPage, openPage, outline, wait } from './helpers.ts'
+import { createRandom, editRandomly } from './random.ts'
 
 const LIST = '<!DOCTYPE html><ul><li id="a">A</li><li id="b">B</li><li id="c">C</li></ul>'
 
@@ -240,48 +241,3 @@ describe('scroll, pointer and stopping', () => {
     expect(source.defaultView!.CSSStyleSheet.prototype.insertRule).not.toBe(insertRule)
   })
 })
-
-/** Small seeded generator, so that a failing run can be repeated. */
-function createRandom(seed: number): (max: number) => number {
-  let state = seed + 1
-  return (max) => {
-    state = (state * 48271) % 2147483647
-    return state % max
-  }
-}
-
-function editRandomly(page: Document, detached: Node[], random: (max: number) => number): void {
-  const pick = <T,>(items: T[]) => items[random(items.length)]!
-  const elements = [page.body, ...page.body.querySelectorAll('*')]
-  const parent = pick(elements)
-  const position = pick<Node | null>([null, ...parent.childNodes])
-  const node = pick(elements.flatMap((element) => [...element.childNodes])) ?? page.body.appendChild(page.createElement('p'))
-
-  switch (random(8)) {
-    case 0:
-      return void parent.insertBefore(page.createElement(pick(['div', 'p', 'span'])), position)
-    case 1:
-      return void parent.insertBefore(page.createTextNode(`text ${random(100)}`), position)
-    case 2:
-    case 3:
-      if (!node.contains(parent) && node !== position) parent.insertBefore(node, position)
-      return
-    case 4:
-      detached.push(node)
-      return void node.parentNode!.removeChild(node)
-    case 5: {
-      const returning = detached.splice(random(detached.length || 1), 1)[0]
-      if (returning && !returning.contains(parent)) parent.insertBefore(returning, position)
-      return
-    }
-    case 6: {
-      const wrapper = page.createElement('section')
-      node.parentNode!.replaceChild(wrapper, node)
-      wrapper.append(pick(['before', '']), node)
-      return
-    }
-    case 7:
-      if (node.nodeType === Node.TEXT_NODE) node.nodeValue = `edited ${random(100)}`
-      else (node as Element).setAttribute('data-n', String(random(100)))
-  }
-}

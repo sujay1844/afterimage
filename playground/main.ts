@@ -1,7 +1,8 @@
-import { applyEvent } from '../src/apply'
-import { Mirror } from '../src/mirror'
-import { record } from '../src/record'
-import type { RecordedEvent } from '../src/types'
+import { applyEvent } from '../src/replayer/apply.ts'
+import { Mirror } from '../src/shared/mirror.ts'
+import { PageBuilder } from '../src/replayer/rebuild.ts'
+import { record } from '../src/recorder/record.ts'
+import type { RecordedEvent } from '../src/shared/types.ts'
 
 const live = document.querySelector<HTMLIFrameElement>('#live')!
 const rebuilt = document.querySelector<HTMLIFrameElement>('#rebuilt')!
@@ -12,7 +13,7 @@ window.addEventListener('error', (event) => {
 })
 
 function start() {
-  const mirror = new Mirror()
+  const page = new PageBuilder(rebuilt.contentDocument!, new Mirror())
   let count = 0
   let bytes = 0
 
@@ -21,7 +22,7 @@ function start() {
     count += 1
     bytes += new Blob([json]).size
     console.log(event.type, event)
-    applyEvent(JSON.parse(json) as RecordedEvent, rebuilt.contentDocument!, mirror)
+    applyEvent(JSON.parse(json) as RecordedEvent, page)
     status.value = `${count} events, ${(bytes / 1024).toFixed(1)} KB. Latest: ${event.type}`
   })
 }
