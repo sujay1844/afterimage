@@ -49,7 +49,7 @@ describe('locators', () => {
       root.innerHTML = '<p>1</p><p>2</p>'
       return root.lastElementChild!
     })
-    expect(inShadow).toBe(`page.locator('body > my-picker p:nth-of-type(2)')`)
+    expect(inShadow).toBe(`page.locator('html > body > my-picker p:nth-of-type(2)')`)
   })
 })
 
