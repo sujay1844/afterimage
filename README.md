@@ -42,7 +42,17 @@ The shop has [three bugs on purpose](src/shop/bugs.ts). Add `?fixed` to its addr
 
 rrweb is the library behind PostHog's replay, and it does more than this project: canvas, video, more browsers, years of odd websites. These numbers cover only what both can do.
 
-BENCH
+| | This project | rrweb 2.4.2 |
+|---|---:|---:|
+| Recorder, gzipped | 7.6 KB | 57.8 KB |
+| First snapshot of 9,000 nodes | 17 ms | 26 ms |
+| Add 1,000 rows | 15 ms | 27 ms |
+| Shuffle 1,000 rows | 5.9 ms, 9.2 KB sent | 35 ms, 80.3 KB sent |
+| Change 3,000 texts | 5.4 ms | **3.4 ms** |
+| Toggle 1,000 classes, twice | 3.1 ms | **1.8 ms** |
+| Typical jump in a ten-minute session | 21 ms | 33 ms |
+
+rrweb wins when a page makes many tiny changes.
 
 The rest, and how it was measured, is in [bench/results.md](bench/results.md).
 
@@ -82,5 +92,6 @@ It runs three groups in headless Chrome and Node. Browser tests cover recording,
 - Frames and stylesheets from another origin stay out of reach, unless the stylesheet allows CORS.
 - Not noticed: `adoptedStyleSheets.push()`, edits to a single rule's `style`, relative addresses in `srcset`.
 - Search sees text in the page even if a stylesheet hides it.
+- Exported tests accept every `confirm()`, upload a made-up file, and leave out dragging and the browser's forward button.
 - One server process. Open sessions are kept in memory, so a second process would need to share the work by session.
 - Tested in Chrome only.

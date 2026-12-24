@@ -50,6 +50,7 @@ Masking happens before anything is sent. The server cannot leak what it never go
 - Everything typed becomes dots of the same length, unless a field has `data-replay-unmask`.
 - Passwords, card numbers and one-time codes are always eight dots, so not even their length leaks. No setting turns that off.
 - `data-replay-mask` hides all text inside an element. `data-replay-block` replaces it with an empty box.
+- Values in web addresses are removed when their name or content looks private, such as `?token=` or an email address.
 - Of the keyboard, only Enter, Escape, Tab and the arrows are recorded.
 
 ## 4. Delivery, exactly once
@@ -70,10 +71,10 @@ A recording that makes no sense, say a page nested 20,000 levels deep, is given 
 
 Most of what is interesting here comes from that one class:
 
-- **Checkpoints.** The server follows each session with a `VirtualPage`. Every 30 seconds, or every 512 KB, it writes the whole page down. rrweb can do this too, but in the visitor's browser and over their connection. Here the visitor pays nothing.
+- **Checkpoints.** The server follows each session with a `VirtualPage`. Every 30 seconds, or every 512 KB, it writes the whole page down, unless too little has changed to be worth it. rrweb can do this too, but in the visitor's browser and over their connection. Here the visitor pays nothing.
 - **Search.** `src/engine/text.ts` notes when each piece of text appeared and disappeared. SQLite's full-text index does the rest. That is how "payment failed" leads you to the second it was on the page.
 - **Frustration.** `src/engine/insights.ts` knows if a click hit a button and if anything happened within 1.5 seconds. Three quick clicks in one spot count as rage.
-- **Tests.** `src/engine/locator.ts` works out what a screen reader would call the element, and checks that nothing else on the page has that name.
+- **Tests.** `src/engine/locator.ts` works out what a screen reader would call the element, and checks that nothing else on the page has that name. Playwright has its own idea of names, so 26 awkward cases are tested against Playwright itself.
 
 It is only useful if it always agrees with a real browser. So the tests edit pages at random, replay the events in both, and compare every node.
 
