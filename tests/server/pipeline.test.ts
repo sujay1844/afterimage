@@ -1,4 +1,4 @@
-import { appendFile, readdir } from 'node:fs/promises'
+import { appendFile, type FileHandle, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import { VirtualPage } from '../../src/engine/page.ts'
@@ -26,6 +26,54 @@ describe('journal', () => {
     const records = await reopened.open()
     await reopened.close()
     expect(records.map(String)).toEqual(['one', 'two', 'three'])
+  })
+
+  test('ignores zeros that a power cut left behind', async () => {
+    const folder = await createFolder()
+    await writeFile(join(folder, '0000000001.log'), Buffer.alloc(64))
+    const journal = new Journal(folder)
+    expect(await journal.open()).toEqual([])
+    await journal.close()
+  })
+
+  test('starts a new file after a failed write, so that later records can be read', async () => {
+    const folder = await createFolder()
+    const journal = new Journal(folder)
+    await journal.open()
+    const { file } = journal as unknown as { file: FileHandle }
+    vi.spyOn(file, 'datasync').mockRejectedValueOnce(new Error('disk full'))
+    await expect(journal.append(Buffer.from('lost'))).rejects.toThrow('disk full')
+    await appendFile(join(folder, (await readdir(folder))[0]!), Buffer.from([1, 2, 3]))
+    await journal.append(Buffer.from('kept'))
+    await journal.close()
+
+    const reopened = new Journal(folder)
+    expect((await reopened.open()).map(String)).toContain('kept')
+    await reopened.close()
+  })
+
+  test('rotates while records keep coming, without losing any', async () => {
+    const folder = await createFolder()
+    const journal = new Journal(folder)
+    await journal.open()
+    let isDone = false
+    const texts = Array.from({ length: 4 }, async (_, writer) => {
+      const written: string[] = []
+      for (let index = 0; !isDone; index++) {
+        const text = `${writer}-${index}`
+        await journal.append(Buffer.from(text))
+        written.push(text)
+      }
+      return written
+    })
+    for (let round = 0; round < 5; round++) await journal.rotate()
+    isDone = true
+    const written = (await Promise.all(texts)).flat()
+    await journal.close()
+
+    const reopened = new Journal(folder)
+    expect((await reopened.open()).map(String).sort()).toEqual(written.sort())
+    await reopened.close()
   })
 })
 
@@ -123,6 +171,67 @@ describe('pipeline', () => {
       await pipeline.save()
       expect(await readAll(store)).toHaveLength(1)
     }
+  })
+
+  test('survives moves that would put a node inside itself', async () => {
+    const { pipeline, store } = openBackend(await createFolder())
+    await pipeline.recover()
+    const moves = [
+      { parentId: 4, nextId: null, node: 4 },
+      { parentId: 4, nextId: null, node: 3 },
+      { parentId: 4, nextId: null, node: 1 },
+      { parentId: 3, nextId: 4, node: 4 },
+    ]
+    const events = moves.map((move, index) => at(index + 1, { type: 'mutation', adds: [move] }))
+    await pipeline.receive(batch(1, [at(0, snapshot('a')), ...events, at(40, setText('b'))]), 'test')
+    await pipeline.save()
+    expect(textAt(await readAll(store))).toBe('b')
+  })
+
+  test('does not keep the journal because one batch is waiting, and does not lose that batch', async () => {
+    const folder = await createFolder()
+    const first = openBackend(folder)
+    await first.pipeline.recover()
+    await first.pipeline.receive(batch(1, [at(0, snapshot('a'))]), 'test')
+    await first.pipeline.receive(batch(3, [at(2, setText('c'))]), 'test')
+    for (let round = 0; round < 4; round++) await first.pipeline.save()
+    expect(await readdir(join(folder, 'journal'))).toHaveLength(1)
+
+    const second = openBackend(folder)
+    await second.pipeline.recover()
+    await second.pipeline.receive(batch(2, [at(1, setText('b'))]), 'test')
+    await second.pipeline.save()
+    expect(textAt(await readAll(second.store))).toBe('c')
+  })
+
+  test('does not give up on a session because the disk failed once', async () => {
+    const { pipeline, store } = openBackend(await createFolder())
+    await pipeline.recover()
+    await pipeline.receive(batch(1, [at(0, snapshot('a'))]), 'test')
+    await pipeline.save(Date.now() + 61_000)
+    vi.spyOn(store, 'readEvents').mockRejectedValueOnce(new Error('too many open files'))
+    await expect(pipeline.receive(batch(2, [at(1, setText('b'))]), 'test')).rejects.toThrow('too many')
+    expect(await pipeline.receive(batch(2, [at(1, setText('b'))]), 'test')).toMatchObject({ status: 'accepted' })
+  })
+
+  test('keeps counting time when the clock is set back', async () => {
+    const { pipeline, store } = openBackend(await createFolder())
+    await pipeline.recover()
+    const events = [at(100, snapshot('a')), at(5, setText('madrid')), at(15, setText('oslo')), at(25, setText('rome'))]
+    await pipeline.receive(batch(1, events), 'test')
+    await pipeline.save()
+    const { startedAt, endedAt } = store.get(SESSION)!
+    expect(endedAt - startedAt).toBe(20_000)
+    expect(store.search('madrid', 10)).toMatchObject([{ from: startedAt, to: startedAt + 10_000 }])
+  })
+
+  test('does not repeat a large page for a few small events', async () => {
+    const { pipeline, store } = openBackend(await createFolder())
+    await pipeline.recover()
+    const events = Array.from({ length: 50 }, (_, index) => at(31 * (index + 1), { type: 'focus', id: null }))
+    await pipeline.receive(batch(1, [at(0, snapshot('words '.repeat(20_000))), ...events]), 'test')
+    await pipeline.save()
+    expect(store.blocks(SESSION).filter(({ kind }) => kind === 'checkpoint')).toHaveLength(1)
   })
 
   test('makes checkpoints that match a full replay', async () => {

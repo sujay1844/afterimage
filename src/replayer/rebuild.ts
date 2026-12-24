@@ -174,7 +174,8 @@ export function writeAttribute(element: Element, name: string, value: string | n
 }
 
 function isHarmless(element: Element, name: string, value: string | null): boolean {
-  if (name.startsWith('on')) return false
+  // The recorded site would learn the address of the dashboard.
+  if (name.startsWith('on') || name === 'referrerpolicy') return false
   if (element.localName === 'script') return name !== 'type' && name !== 'src'
   if (element.localName === 'iframe') return !FRAME_ATTRIBUTES.has(name)
   // Stylesheets are the only links that matter here. Preloads would download files for nothing.

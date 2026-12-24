@@ -47,22 +47,26 @@ const NODE_CHECKS: Record<string, Check> = {
   shadow: shape({ id: isId, childNodes: Array.isArray, adopted: optional(listOf(isId)) }),
 }
 
+const isRootType = (type: unknown) => type === 'document' || type === 'shadow'
+
 /** Checks a tree without recursion, so that a deeply nested one cannot exhaust the stack here. */
-function isTree(root: unknown): boolean {
-  const waiting = [{ node: root, depth: 0 }]
+function isTree(top: unknown, isTopRoot: boolean): boolean {
+  const waiting = [{ node: top, depth: 0, isRoot: isTopRoot }]
   while (waiting.length > 0) {
-    const { node, depth } = waiting.pop()!
+    const { node, depth, isRoot } = waiting.pop()!
     if (!isObject(node) || depth > 1000 || !Object.hasOwn(NODE_CHECKS, String(node.type))) return false
-    if (!NODE_CHECKS[String(node.type)]!(node)) return false
-    for (const child of (node.childNodes as unknown[] | undefined) ?? []) waiting.push({ node: child, depth: depth + 1 })
-    if (node.root) waiting.push({ node: node.root, depth: depth + 1 })
+    if (isRoot !== isRootType(node.type) || !NODE_CHECKS[String(node.type)]!(node)) return false
+    for (const child of (node.childNodes as unknown[] | undefined) ?? []) {
+      waiting.push({ node: child, depth: depth + 1, isRoot: false })
+    }
+    if (node.root) waiting.push({ node: node.root, depth: depth + 1, isRoot: true })
   }
   return true
 }
 
 const EVENT_CHECKS: Record<EventData['type'], Check> = {
   snapshot: shape({
-    document: (value) => isObject(value) && value.type === 'document' && isTree(value),
+    document: (value) => isObject(value) && value.type === 'document' && isTree(value, true),
     sheets: listOf(isSheet),
     width: isNumber,
     height: isNumber,
@@ -78,11 +82,11 @@ const EVENT_CHECKS: Record<EventData['type'], Check> = {
         shape({
           parentId: isId,
           nextId: nullable(isId),
-          node: (value) => isId(value) || isTree(value),
+          node: (value) => isId(value) || isTree(value, false),
         }),
       ),
     ),
-    roots: optional(listOf(shape({ hostId: isId, root: isTree }))),
+    roots: optional(listOf(shape({ hostId: isId, root: (value) => isTree(value, true) }))),
     attributes: optional(listOf(shape({ id: isId, values: mapOf(nullable(isString)) }))),
     texts: optional(listOf(shape({ id: isId, text: isString }))),
     styles: optional(listOf(isSheet)),

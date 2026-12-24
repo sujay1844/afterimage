@@ -17,6 +17,9 @@ export class Journal {
   private number = 0
   private waiting: { record: Buffer; done: () => void; failed: (error: unknown) => void }[] = []
   private writing: Promise<void> | null = null
+  private rotating: PromiseWithResolvers<number> | null = null
+  /** A write that failed may have left half a record, and nothing after it could be read again. */
+  private isTorn = false
 
   constructor(folder: string) {
     this.folder = folder
@@ -28,7 +31,7 @@ export class Journal {
     const numbers = await this.listFiles()
     const records: Buffer[] = []
     for (const number of numbers) records.push(...parse(await readFile(this.path(number))))
-    this.number = (numbers.at(-1) ?? 0) + 1
+    this.number = numbers.at(-1) ?? 0
     await this.startFile()
     return records
   }
@@ -41,13 +44,12 @@ export class Journal {
     })
   }
 
-  /** Starts a new file, and returns the number that everything appended so far is below. */
-  async rotate(): Promise<number> {
-    while (this.writing) await this.writing
-    await this.file?.close()
-    this.number++
-    await this.startFile()
-    return this.number
+  /** Starts a new file, and returns its number. Everything acknowledged so far is in older files. */
+  rotate(): Promise<number> {
+    this.rotating ??= Promise.withResolvers()
+    const { promise } = this.rotating
+    this.writing ??= this.write()
+    return promise
   }
 
   async deleteBefore(number: number): Promise<void> {
@@ -61,12 +63,17 @@ export class Journal {
   }
 
   private async write(): Promise<void> {
-    while (this.waiting.length > 0) {
+    while (this.waiting.length > 0 || this.rotating) {
+      if (this.rotating) await this.finishRotating(this.rotating)
       const batch = this.waiting
       this.waiting = []
+      if (batch.length === 0) continue
       try {
+        if (this.isTorn) await this.startFile()
+        this.isTorn = true
         await this.file!.appendFile(Buffer.concat(batch.flatMap(({ record }) => [header(record), record])))
         await this.file!.datasync()
+        this.isTorn = false
         for (const { done } of batch) done()
       } catch (error) {
         for (const { failed } of batch) failed(error)
@@ -75,9 +82,18 @@ export class Journal {
     this.writing = null
   }
 
+  private async finishRotating({ resolve, reject }: PromiseWithResolvers<number>): Promise<void> {
+    this.rotating = null
+    await this.startFile().then(() => resolve(this.number), reject)
+  }
+
   private async startFile(): Promise<void> {
+    const old = this.file
+    this.number++
     this.file = await open(this.path(this.number), 'a')
+    this.isTorn = false
     await syncFolder(this.folder)
+    await old?.close()
   }
 
   private async listFiles(): Promise<number[]> {
@@ -107,7 +123,8 @@ function parse(data: Buffer): Buffer[] {
     const start = offset + HEADER_LENGTH
     const end = start + data.readUInt32LE(offset)
     const record = data.subarray(start, end)
-    if (end > data.length || crc32(record) !== data.readUInt32LE(offset + 4)) break
+    // A power cut can leave zeros at the end, and the checksum of nothing is zero.
+    if (start === end || end > data.length || crc32(record) !== data.readUInt32LE(offset + 4)) break
     records.push(record)
     offset = end
   }

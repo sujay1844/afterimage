@@ -136,13 +136,13 @@ export class VirtualPage {
       if (!parent) continue
       const child = typeof node === 'number' ? this.nodes.get(node) : this.build(node)
       const next = nextId === null ? undefined : this.nodes.get(nextId)
-      if (!child) continue
-      insertBefore(parent, child, next?.parent === parent ? next : null)
+      if (!child || !canContain(parent, child)) continue
+      insertBefore(parent, child, next?.parent === parent && next !== child ? next : null)
       changed.add(child)
     }
     for (const { hostId, root } of changes.roots ?? []) {
       const host = this.nodes.get(hostId)
-      if (!host) continue
+      if (host?.type !== 'element') continue
       if (host.root) this.forget(host.root)
       host.root = this.buildRoot(root, host)
       changed.add(host)
@@ -274,6 +274,14 @@ function createNode(serialized: SerializedNode): PageNode {
     default:
       return Object.assign(node, { text: serialized.text })
   }
+}
+
+/** A browser refuses to put a node inside itself. A made-up recording may ask for it anyway. */
+function canContain(parent: PageNode, child: PageNode): boolean {
+  if (child.type === 'document' || child.type === 'shadow') return false
+  let current: PageNode | null = parent
+  while (current && current !== child) current = current.parent
+  return current === null
 }
 
 function detach(node: PageNode): void {

@@ -28,10 +28,15 @@ export class TextTimeline {
     for (const node of removed) for (const gone of descend(node)) this.set(gone, '', timestamp)
 
     const blocks = new Set<PageNode>()
+    const covered = new Set<PageNode>()
+    const affected = idsAffectingDescendants(event)
     for (const node of changed) {
       blocks.add(blockOf(node))
-      if (!affectsDescendants(event, node)) continue
-      for (const below of descend(node)) if (isBlock(below)) blocks.add(below)
+      if (covered.has(node) || !(isReset || affected.has(node.id))) continue
+      for (const below of descend(node)) {
+        covered.add(below)
+        if (isBlock(below)) blocks.add(below)
+      }
     }
     for (const block of blocks) this.set(block, isReadable(block) ? textOf(block) : '', timestamp)
   }
@@ -98,14 +103,16 @@ function normalize(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }
 
-function affectsDescendants(event: RecordedEvent, node: PageNode): boolean {
-  if (event.type === 'input') return event.state.layer !== undefined
-  if (event.type === 'snapshot') return true
-  if (event.type !== 'mutation') return false
-  const wasPlaced = event.adds?.some((add) => (typeof add.node === 'number' ? add.node : add.node.id) === node.id)
-  const gotRoot = event.roots?.some(({ hostId }) => hostId === node.id)
-  const values = event.attributes?.find(({ id }) => id === node.id)?.values
-  return Boolean(wasPlaced || gotRoot || (values && VISIBILITY_ATTRIBUTES.some((name) => name in values)))
+/** Nodes that were placed, or whose visibility may have changed, together with everything inside them. */
+function idsAffectingDescendants(event: RecordedEvent): Set<number> {
+  if (event.type === 'input') return new Set(event.state.layer === undefined ? [] : [event.id])
+  if (event.type !== 'mutation') return new Set()
+  const { adds = [], roots = [], attributes = [] } = event
+  return new Set([
+    ...adds.map(({ node }) => (typeof node === 'number' ? node : node.id)),
+    ...roots.map(({ hostId }) => hostId),
+    ...attributes.filter(({ values }) => VISIBILITY_ATTRIBUTES.some((name) => name in values)).map(({ id }) => id),
+  ])
 }
 
 function isBlock(node: PageNode): boolean {

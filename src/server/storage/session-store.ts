@@ -98,9 +98,9 @@ export class SessionStore {
     return this.database.get('SELECT id FROM deleted_sessions WHERE id = :id', { id: sessionId }) !== undefined
   }
 
-  encodeBlock(sessionId: string, ordinal: number, events: RecordedEvent[]): Buffer | null {
+  encodeBlock(sessionId: string, ordinal: number, json: string): Buffer | null {
     const key = this.keyFor(sessionId)
-    return key && encrypt(zstdCompressSync(JSON.stringify(events)), key, `${sessionId}/${ordinal}`)
+    return key && encrypt(zstdCompressSync(json), key, `${sessionId}/${ordinal}`)
   }
 
   /** Writes the blocks of many sessions as one object, then records where each of them is. */
@@ -264,7 +264,7 @@ export class SessionStore {
     for (const { nodeId, text, from, to } of moments) {
       this.database.run(
         `INSERT INTO moments VALUES (:number, :nodeId, :from, :to, :textId)
-         ON CONFLICT DO UPDATE SET to_time = excluded.to_time, text_id = excluded.text_id`,
+         ON CONFLICT DO UPDATE SET to_time = excluded.to_time`,
         { number, nodeId, from, to, textId: this.textId(text) },
       )
     }

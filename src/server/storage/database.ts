@@ -64,7 +64,7 @@ const SCHEMA = `
     from_time INTEGER NOT NULL,
     to_time INTEGER NOT NULL,
     text_id INTEGER NOT NULL,
-    PRIMARY KEY (session_number, node_id, from_time)
+    PRIMARY KEY (session_number, node_id, from_time, text_id)
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS moments_by_text ON moments (text_id);
   CREATE VIRTUAL TABLE IF NOT EXISTS texts_index USING fts5(

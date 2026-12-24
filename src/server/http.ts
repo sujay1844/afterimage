@@ -13,7 +13,7 @@ import { isBatch } from './ingest/validate.ts'
 import { FILTERS, type SessionStore } from './storage/session-store.ts'
 
 const MAX_BODY = 10 * 1024 * 1024
-const MAX_DECODED_BODY = 64 * 1024 * 1024
+const MAX_DECODED_BODY = 32 * 1024 * 1024
 const ACTIVITY_SLICES = 120
 const MIN_IDLE = 5000
 const MAX_HITS = 200
@@ -250,6 +250,7 @@ export function createHttpServer(options: ServerOptions): Server {
       'Content-Length': info.size,
       'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
       ...(prefix === '/' ? { 'Content-Security-Policy': PAGE_POLICY } : {}),
     })
     createReadStream(file).pipe(response)

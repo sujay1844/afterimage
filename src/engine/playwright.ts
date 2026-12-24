@@ -42,7 +42,7 @@ function writeStep(step: Step, before: Step[]): string[] {
     case 'fill':
       return [`await ${writeLocator(step.target)}.fill(${quote(step.value.includes(MASK) ? makeUp(step) : step.value)})`]
     case 'check':
-      return [`await ${writeLocator(step.target)}.setChecked(${step.isChecked})`]
+      return [`await ${writeLocator(step.target)}.setChecked(${step.isChecked === true})`]
     case 'select':
       return [`await ${writeLocator(step.target)}.selectOption(${quote(step.option)})`]
     case 'press':

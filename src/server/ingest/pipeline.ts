@@ -43,7 +43,10 @@ export class Pipeline {
     const records = await this.journal.open()
     for (const record of records) {
       const batch = this.decode(record)
-      if (batch) await this.process(batch, batch.userAgent)
+      if (!batch) continue
+      const { sessionId, userAgent } = batch
+      // One session that cannot be read must not keep the server from starting.
+      await this.process(batch, userAgent, record.length).catch((error) => this.giveUp(sessionId, error))
     }
     await this.save()
     return records.length
@@ -92,32 +95,43 @@ export class Pipeline {
     const record = this.encode(batch, userAgent)
     if (!record || this.broken.has(batch.sessionId)) return { status: 'refused' }
     await this.journal.append(record)
-    const session = await this.process(batch, userAgent)
+    const session = await this.process(batch, userAgent, record.length)
     return session ? { status: 'accepted', session } : { status: 'refused' }
   }
 
-  private async process(batch: Batch, userAgent: string): Promise<ActiveSession | null> {
-    if (this.broken.has(batch.sessionId)) return null
-    const existing = this.sessions.get(batch.sessionId)
-    const opening = existing ?? ActiveSession.open(this.store, batch.sessionId, userAgent)
-    if (!existing) this.sessions.set(batch.sessionId, opening)
-    return this.guard(batch.sessionId, async () => {
-      const session = await opening
-      session.receive(batch)
+  private async process(batch: Batch, userAgent: string, bytes: number): Promise<ActiveSession | null> {
+    const { sessionId } = batch
+    if (this.broken.has(sessionId)) return null
+    const session = await this.open(sessionId, userAgent)
+    return this.attempt(sessionId, () => {
+      session.receive(batch, bytes)
       return session
     })
   }
 
-  /** Gives up on a session that cannot be processed. */
-  private async guard<Result>(sessionId: string, work: () => Result | Promise<Result>): Promise<Result | null> {
+  /** Failing to read from the disk says nothing about the session, so the next batch tries again. */
+  private open(sessionId: string, userAgent: string): Promise<ActiveSession> {
+    const existing = this.sessions.get(sessionId)
+    if (existing) return existing
+    const opening = ActiveSession.open(this.store, sessionId, userAgent)
+    this.sessions.set(sessionId, opening)
+    opening.catch(() => this.sessions.delete(sessionId))
+    return opening
+  }
+
+  private attempt<Result>(sessionId: string, work: () => Result): Result | null {
     try {
-      return await work()
+      return work()
     } catch (error) {
-      console.error(`Session ${sessionId} is broken:`, error)
-      this.broken.add(sessionId)
-      this.sessions.delete(sessionId)
+      this.giveUp(sessionId, error)
       return null
     }
+  }
+
+  private giveUp(sessionId: string, error: unknown): void {
+    console.error(`Session ${sessionId} is broken:`, error)
+    this.broken.add(sessionId)
+    this.sessions.delete(sessionId)
   }
 
   private async saveAll(now: number): Promise<void> {
@@ -125,25 +139,30 @@ export class Pipeline {
     // Everything in the older files is applied to its session once these are done.
     await Promise.allSettled(this.inFlight)
 
-    const sessions = await Promise.all(this.sessions.values())
-    const over = sessions.filter(({ lastReceived }) => now - lastReceived >= SESSION_TIMEOUT)
+    const opened = await Promise.allSettled(this.sessions.values())
+    const sessions = opened.filter((result) => result.status === 'fulfilled').map(({ value }) => value)
+    const over = new Set(sessions.filter(({ lastReceived }) => now - lastReceived >= SESSION_TIMEOUT))
     for (const session of sessions) {
-      const update = await this.guard(session.id, () => {
+      const update = this.attempt(session.id, () => {
         session.skipGap(now)
-        if (over.includes(session)) session.finish()
+        if (over.has(session)) session.finish()
         return session.takeUpdate()
       })
       if (update) this.unsaved.push(update)
     }
     while (this.unsaved.length > 0) {
       await this.saveChunk(this.unsaved.slice(0, SAVE_CHUNK))
-      this.unsaved.splice(0, SAVE_CHUNK)
       await setImmediate()
     }
     // Only now can a session be opened again from storage. If it received more in the meantime, it is not over.
     for (const session of over) if (now - session.lastReceived >= SESSION_TIMEOUT) this.sessions.delete(session.id)
-    // Early batches exist only in memory and in the journal, so the journal has to stay.
-    if (!sessions.some((session) => session.hasEarlyBatches)) await this.journal.deleteBefore(current)
+
+    // Early batches are not stored yet, so they move on to the current file.
+    const records = sessions.flatMap(({ earlyBatches, userAgent }) =>
+      earlyBatches.map((batch) => this.encode(batch, userAgent)).filter((record) => record !== null),
+    )
+    await Promise.all(records.map((record) => this.journal.append(record)))
+    await this.journal.deleteBefore(current)
   }
 
   private async saveChunk(updates: SessionUpdate[]): Promise<void> {
@@ -151,9 +170,13 @@ export class Pipeline {
       await this.store.save(updates)
     } catch (error) {
       if (!isConstraintError(error)) throw error
-      if (updates.length === 1) return void (await this.guard(updates[0]!.session.id, () => Promise.reject(error)))
-      for (const update of updates) await this.saveChunk([update])
+      if (updates.length > 1) {
+        for (const update of updates) await this.saveChunk([update])
+        return
+      }
+      this.giveUp(updates[0]!.session.id, error)
     }
+    this.unsaved = this.unsaved.filter((update) => !updates.includes(update))
   }
 
   /** The journal is encrypted too, so deleting a session also covers what has not been saved yet. */
