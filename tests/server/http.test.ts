@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
+import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -101,7 +102,11 @@ describe('dashboard API', () => {
     const { base, send } = await startServer()
     await send(batch(1, [at(0, snapshot('a'))]))
     const { port } = new URL(base)
-    expect((await fetch(`http://127.0.0.1:${port}/api/sessions`).catch(() => null))?.status ?? 403).toBe(403)
+    // What a website sees that points its own domain at this machine.
+    const foreign = request({ port, host: 'localhost', path: '/api/sessions', headers: { Host: 'evil.test' } }).end()
+    const [response] = await once(foreign, 'response')
+    expect(response.statusCode).toBe(403)
+    response.destroy()
     const crossSite = { method: 'DELETE', headers: { 'Sec-Fetch-Site': 'cross-site' } }
     expect((await fetch(`${base}/api/sessions/${SESSION}`, crossSite)).status).toBe(403)
     expect((await fetch(`${base}/api/sessions/${SESSION}`, { method: 'DELETE' })).status).toBe(204)

@@ -42,7 +42,10 @@ describe('pipeline', () => {
     await pipeline.save()
 
     expect((await readAll(store)).map(({ timestamp }) => (timestamp - START) / 1000)).toEqual([0, 1, 2, 3])
-    expect(store.get(SESSION)).toMatchObject({ eventCount: 4, lastSequence: 4, gapCount: 0 })
+    await pipeline.save(Date.now() + 11_000)
+    await pipeline.receive(batch(5, [at(4, setText('e'))]), 'test')
+    await pipeline.save()
+    expect(store.get(SESSION)).toMatchObject({ eventCount: 5, lastSequence: 5, gapCount: 0 })
   })
 
   test('goes on without a batch that never arrives, even while others keep coming', async () => {
@@ -68,6 +71,8 @@ describe('pipeline', () => {
     await first.pipeline.save()
     await first.pipeline.receive(batch(2, [at(1, setText('b'))]), 'test')
     await first.pipeline.receive(batch(4, [at(3, setText('d'))]), 'test')
+    // Batch 4 cannot be stored before batch 3, so saving must not lose it.
+    await first.pipeline.save()
 
     const second = openBackend(folder)
     await second.pipeline.recover()

@@ -71,7 +71,6 @@ export class Privacy {
   }
 
   hidesField(element: Element): boolean {
-    if (isTag(element, 'input') && isSecret(element)) return true
     return this.maskInputs && !element.closest(this.unmask)
   }
 }

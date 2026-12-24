@@ -104,7 +104,10 @@ describe('seeking', () => {
   test('lets the last of several seeks win', async () => {
     const events = await recordRandomEdits(2)
     const { recording } = toRecording(events, 3)
-    const player = openPlayer(recording)
+    let delay = 60
+    // The later a block is asked for, the sooner it arrives.
+    const load = (ordinal: number) => wait((delay -= 5)).then(() => recording.load(ordinal))
+    const player = openPlayer({ ...recording, load })
     const times = [3000, 200, 2500, 1100].map((offset) => START + offset)
     await Promise.all(times.map((time) => player.seek(time)))
 
