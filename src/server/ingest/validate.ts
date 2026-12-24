@@ -1,0 +1,111 @@
+import type { Batch } from '../../shared/protocol.ts'
+import type { EventData } from '../../shared/types.ts'
+
+const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/
+const MAX_USER_LENGTH = 200
+
+type Check = (value: unknown) => boolean
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const isNumber: Check = (value) => Number.isFinite(value)
+const isString: Check = (value) => typeof value === 'string'
+const listOf = (check: Check): Check => (value) => Array.isArray(value) && value.every(check)
+const mapOf = (check: Check): Check => (value) => isObject(value) && Object.values(value).every(check)
+const optional = (check: Check): Check => (value) => value === undefined || check(value)
+const nullable = (check: Check): Check => (value) => value === null || check(value)
+const shape = (checks: Record<string, Check>): Check => (value) =>
+  isObject(value) && Object.entries(checks).every(([name, check]) => check(value[name]))
+
+const isState = shape({ value: optional(isString) })
+const isSheet = shape({ id: isNumber, css: isString })
+const isOffset: Check = (value) => Array.isArray(value) && value.length === 2 && value.every(isNumber)
+
+const NODE_CHECKS: Record<string, Check> = {
+  text: shape({ id: isNumber, text: isString }),
+  comment: shape({ id: isNumber, text: isString }),
+  doctype: shape({ id: isNumber, name: isString, publicId: isString, systemId: isString }),
+  element: shape({
+    id: isNumber,
+    tagName: isString,
+    attributes: mapOf(isString),
+    childNodes: Array.isArray,
+    state: optional(isState),
+    css: optional(isString),
+    root: optional(isObject),
+  }),
+  document: shape({ id: isNumber, childNodes: Array.isArray, adopted: optional(listOf(isNumber)) }),
+  shadow: shape({ id: isNumber, childNodes: Array.isArray, adopted: optional(listOf(isNumber)) }),
+}
+
+/** Checks a tree without recursion, so that a deeply nested one cannot exhaust the stack here. */
+function isTree(root: unknown): boolean {
+  const waiting = [{ node: root, depth: 0 }]
+  while (waiting.length > 0) {
+    const { node, depth } = waiting.pop()!
+    if (!isObject(node) || depth > 1000 || !Object.hasOwn(NODE_CHECKS, String(node.type))) return false
+    if (!NODE_CHECKS[String(node.type)]!(node)) return false
+    for (const child of (node.childNodes as unknown[] | undefined) ?? []) waiting.push({ node: child, depth: depth + 1 })
+    if (node.root) waiting.push({ node: node.root, depth: depth + 1 })
+  }
+  return true
+}
+
+const EVENT_CHECKS: Record<EventData['type'], Check> = {
+  snapshot: shape({
+    document: (value) => isObject(value) && value.type === 'document' && isTree(value),
+    sheets: listOf(isSheet),
+    width: isNumber,
+    height: isNumber,
+    scroll: mapOf(isOffset),
+  }),
+  mutation: shape({
+    sheets: optional(listOf(isSheet)),
+    removes: optional(listOf(isNumber)),
+    adds: optional(
+      listOf(
+        shape({
+          parentId: isNumber,
+          nextId: nullable(isNumber),
+          node: (value) => isNumber(value) || isTree(value),
+        }),
+      ),
+    ),
+    roots: optional(listOf(shape({ hostId: isNumber, root: isTree }))),
+    attributes: optional(listOf(shape({ id: isNumber, values: mapOf(nullable(isString)) }))),
+    texts: optional(listOf(shape({ id: isNumber, text: isString }))),
+    styles: optional(listOf(isSheet)),
+    adopted: optional(listOf(shape({ rootId: isNumber, sheetIds: listOf(isNumber) }))),
+  }),
+  input: shape({ id: isNumber, state: isState }),
+  rule: shape({ id: isNumber, index: isNumber, rule: nullable(isString) }),
+  scroll: shape({ id: isNumber, x: isNumber, y: isNumber }),
+  resize: shape({ width: isNumber, height: isNumber }),
+  mouse: shape({ points: listOf((value) => Array.isArray(value) && value.length === 3 && value.every(isNumber)) }),
+  click: shape({ id: isNumber, x: isNumber, y: isNumber }),
+  focus: shape({ id: nullable(isNumber) }),
+  key: shape({ id: isNumber, key: isString }),
+  navigate: shape({ url: isString, title: isString }),
+  console: shape({ level: isString, text: isString }),
+  error: shape({ message: isString, stack: optional(isString) }),
+  request: shape({ method: isString, url: isString, status: isNumber, duration: isNumber }),
+}
+
+const isEvent: Check = (value) =>
+  isObject(value) &&
+  isNumber(value.timestamp) &&
+  Object.hasOwn(EVENT_CHECKS, String(value.type)) &&
+  EVENT_CHECKS[value.type as EventData['type']](value)
+
+/** Anyone can send us data, so everything the rest of the server relies on is checked here. */
+export function isBatch(value: unknown): value is Batch {
+  return (
+    isObject(value) &&
+    typeof value.sessionId === 'string' &&
+    SESSION_ID.test(value.sessionId) &&
+    Number.isSafeInteger(value.sequence) &&
+    (value.sequence as number) > 0 &&
+    optional((user) => typeof user === 'string' && user.length <= MAX_USER_LENGTH)(value.user) &&
+    listOf(isEvent)(value.events)
+  )
+}
