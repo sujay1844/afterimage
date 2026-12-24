@@ -194,6 +194,12 @@ export function writeLayer(element: Element, layer: ElementState['layer']): void
   if (isTag(element, 'dialog') && layer === 'modal') {
     element.removeAttribute('open')
     element.showModal()
+  } else if (isTag(element, 'dialog') && element.matches(':modal')) {
+    // The recording has already removed the attribute, and without it close() does nothing.
+    const isOpen = element.open
+    element.open = true
+    element.close()
+    element.open = isOpen
   } else if (element.hasAttribute('popover')) {
     ;(element as HTMLElement).togglePopover(layer === 'popover')
   }
