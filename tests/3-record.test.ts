@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { VirtualPage } from '../src/engine/page.ts'
+import { descend, VirtualPage } from '../src/engine/page.ts'
 import { PageBuilder } from '../src/replayer/rebuild.ts'
 import { Mirror } from '../src/shared/mirror.ts'
 import { mirrorPage, openPage, outline, wait } from './helpers.ts'
@@ -180,7 +180,7 @@ describe('form fields', () => {
     expect(target.querySelector('textarea')!.value).toBe('footnote')
     const page = new VirtualPage()
     events.forEach((event) => page.apply(event))
-    expect(JSON.stringify(page.snapshot())).not.toContain('"tagName":"select","attributes":{},"childNodes":[],"state"')
+    expect([...descend(page.document!)].find(({ tagName }) => tagName === 'select')!.state).toBeUndefined()
   })
 })
 

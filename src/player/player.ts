@@ -12,6 +12,8 @@ const MAX_FRAME = 250
 /** How far behind a live session is shown, so that uneven delivery does not show. */
 const LIVE_DELAY = 700
 const MAX_CACHED_BLOCKS = 40
+/** How long to wait after a failed download, as long as there is something left to play. */
+const RETRY_DELAY = 1000
 
 export type Recording = {
   from: number
@@ -58,6 +60,7 @@ export class Player {
   /** Index of the first block that has not been queued. */
   private nextBlock = 0
   private isFilling = false
+  private nextFill = 0
   private lastSeek = 0
   private isSeeking = false
   private frame = 0
@@ -87,7 +90,7 @@ export class Player {
 
   play(): void {
     const { from, to } = this.recording
-    if (this.current.status === 'ended') return void (to > from && this.playFrom(from))
+    if (this.current.status === 'ended' && !this.isSeeking) return void (to > from && this.playFrom(from))
     this.update({ wantsPlay: true })
     if (!this.isSeeking) this.start()
   }
@@ -127,7 +130,7 @@ export class Player {
     const first = canContinue ? this.nextBlock : start
     const end = blocks.findLastIndex((block) => block.from <= target) + 1
     const needed = blocks.slice(first, end).filter((block, index) => block.kind === 'events' || first + index === start)
-    const slow = setTimeout(() => this.update({ status: 'loading' }), 100)
+    const slow = setTimeout(() => seek === this.lastSeek && this.update({ status: 'loading' }), 100)
     const events = await Promise.all(needed.map(({ ordinal }) => this.load(ordinal))).then(
       (blocks) => blocks.flat(),
       (error: Error) => error,
@@ -145,8 +148,14 @@ export class Player {
     this.queue = canContinue ? [...this.queue, ...events] : events
     this.nextBlock = Math.max(first, end)
     this.position = target
-    if (canContinue) this.applyQueue()
-    else this.rebuild()
+    this.nextFill = 0
+    try {
+      if (canContinue) this.applyQueue()
+      else this.rebuild()
+    } catch (error) {
+      this.fail(error as Error)
+      return false
+    }
     this.stage.movePointer(this.pointer.at(target))
     void this.fill()
 
@@ -254,9 +263,14 @@ export class Player {
 
   /** Loads the next blocks before they are needed. */
   private async fill(): Promise<void> {
-    if (this.isFilling) return
+    if (this.isFilling || performance.now() < this.nextFill) return
     this.isFilling = true
-    await this.loadAhead(this.lastSeek).catch((error: Error) => this.fail(error))
+    const seek = this.lastSeek
+    await this.loadAhead(seek).catch((error: Error) => {
+      if (seek !== this.lastSeek) return
+      if (this.position >= this.loadedUntil) return this.fail(error)
+      this.nextFill = performance.now() + RETRY_DELAY
+    })
     this.isFilling = false
   }
 

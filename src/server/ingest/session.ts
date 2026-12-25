@@ -3,6 +3,7 @@ import { VirtualPage } from '../../engine/page.ts'
 import { type TextMoment, TextTimeline } from '../../engine/text.ts'
 import type { Batch, Marker } from '../../shared/protocol.ts'
 import type { RecordedEvent, SnapshotEvent } from '../../shared/types.ts'
+import { MAX_TIME } from './validate.ts'
 import type { NewBlock, SessionStore, SessionUpdate, StoredSession } from '../storage/session-store.ts'
 
 /** A checkpoint is due after this much time or data, whichever comes first. It bounds the work of any seek. */
@@ -16,6 +17,9 @@ const GAP_TIMEOUT = 10_000
 const MAX_EARLY_BYTES = 8 * 1024 * 1024
 /** Clocks are corrected by small amounts all the time. */
 const CLOCK_TOLERANCE = 1000
+/** A batch that takes longer, or a page that grows larger, was made to keep the server busy. */
+const MAX_BATCH_TIME = 5000
+const MAX_NODES = 500_000
 const MAX_URL = 4000
 const MAX_TITLE = 500
 export const ACTIVITY_BUCKET = 1000
@@ -28,8 +32,6 @@ export class ActiveSession {
   lastReceived = Date.now()
   /** Whether the visitor closed the page, and has not opened another one yet. */
   hasLeft = false
-  /** When the batch we are waiting for was first missed. */
-  private missingSince: number | null = null
   private readonly meta: StoredSession
   private readonly store: SessionStore
   private readonly page = new VirtualPage()
@@ -37,7 +39,9 @@ export class ActiveSession {
   private readonly timeline: TextTimeline
 
   /** Batches that arrived before the ones they follow. */
-  private early = new Map<number, { batch: Batch; bytes: number }>()
+  private early = new Map<number, { batch: Batch; bytes: number; since: number }>()
+  /** The last batch that storage knows about. */
+  private savedSequence: number
   /** Added to the visitor's clock, which may have been set back. */
   private clockShift = 0
   /** Events that are not in a block yet, as JSON. */
@@ -58,6 +62,7 @@ export class ActiveSession {
     this.store = store
     this.meta = meta
     this.nextOrdinal = nextOrdinal
+    this.savedSequence = meta.lastSequence
     this.insights = new Insights((marker) => this.mark(marker))
     this.timeline = new TextTimeline((moment) => this.moments.push(moment))
   }
@@ -91,30 +96,38 @@ export class ActiveSession {
     return Array.from(this.early.values(), ({ batch }) => batch)
   }
 
-  /** The size only matters for batches that have to wait. */
-  receive(batch: Batch, bytes: number): void {
+  /** Returns false if there is no room for a batch that has to wait. The sender keeps it and tries again. */
+  receive(batch: Batch, bytes: number): boolean {
     this.lastReceived = Date.now()
-    if (batch.sequence <= this.meta.lastSequence) return
+    if (batch.sequence <= this.meta.lastSequence) return true
     const waiting = [...this.early.values()].reduce((total, early) => total + early.bytes, 0)
-    if (batch.sequence !== this.meta.lastSequence + 1 && waiting + bytes > MAX_EARLY_BYTES) return
-    this.early.set(batch.sequence, { batch, bytes })
+    const mustWait = batch.sequence !== this.meta.lastSequence + 1 && !this.early.has(batch.sequence)
+    if (mustWait && waiting > 0 && waiting + bytes > MAX_EARLY_BYTES) return false
+    const { since } = this.early.get(batch.sequence) ?? { since: this.lastReceived }
+    this.early.set(batch.sequence, { batch, bytes, since })
     this.processReady()
+    return true
   }
 
   /** Gives up on missing batches once the ones after them have waited long enough. */
   skipGap(now = Date.now()): void {
-    if (this.missingSince === null || now - this.missingSince < GAP_TIMEOUT) return
-    const next = Math.min(...this.early.keys())
-    this.meta.gapCount += next - this.meta.lastSequence - 1
-    this.meta.lastSequence = next - 1
-    this.processReady()
+    while (this.early.size > 0) {
+      const next = Math.min(...this.early.keys())
+      if (now - this.early.get(next)!.since < GAP_TIMEOUT) return
+      this.meta.gapCount += next - this.meta.lastSequence - 1
+      this.meta.lastSequence = next - 1
+      this.processReady()
+    }
   }
 
   /** Returns everything that has not been saved yet. */
   takeUpdate(): SessionUpdate | null {
     this.cutBlock()
     const moments = [...this.moments, ...this.timeline.takeNew(this.meta.endedAt)]
-    if (this.blocks.length === 0 && this.markers.length === 0 && moments.length === 0) return null
+    // A batch can be empty, but its number still counts.
+    const isKnown = this.meta.startedAt === 0 || this.meta.lastSequence === this.savedSequence
+    if (isKnown && this.blocks.length === 0 && this.markers.length === 0 && moments.length === 0) return null
+    this.savedSequence = this.meta.lastSequence
     const { blocks, markers, activity } = this
     this.blocks = []
     this.markers = []
@@ -140,10 +153,13 @@ export class ActiveSession {
       this.meta.lastSequence = batch.sequence
       if (batch.user) this.meta.user = batch.user
       this.hasLeft = batch.isLeaving === true
-      for (const event of batch.events) this.process(event)
+      const deadline = performance.now() + MAX_BATCH_TIME
+      for (const event of batch.events) {
+        if (performance.now() > deadline) throw new Error('A batch took too long')
+        this.process(event)
+      }
       for (const watcher of this.watchers) watcher.onEvents(batch.events)
     }
-    this.missingSince = this.early.size === 0 ? null : (this.missingSince ?? Date.now())
   }
 
   private takeNext(): Batch | undefined {
@@ -157,7 +173,7 @@ export class ActiveSession {
     // Everything after this point may rely on time never going back.
     const time = Math.round(event.timestamp)
     if (time + this.clockShift < this.meta.endedAt - CLOCK_TOLERANCE) this.clockShift = this.meta.endedAt - time
-    event.timestamp = Math.max(time + this.clockShift, this.meta.endedAt)
+    event.timestamp = Math.min(Math.max(time + this.clockShift, this.meta.endedAt), MAX_TIME)
     this.meta.startedAt ||= event.timestamp
     this.meta.endedAt = event.timestamp
     this.lastCheckpoint ||= event.timestamp
@@ -170,12 +186,13 @@ export class ActiveSession {
     }
 
     this.timeline.update(event, this.page.apply(event))
+    if (this.page.size > MAX_NODES) throw new Error('The page is too large')
     if (this.insights.update(event, this.page)) {
       const bucket = Math.floor((event.timestamp - this.meta.startedAt) / ACTIVITY_BUCKET)
       this.activity.set(bucket, (this.activity.get(bucket) ?? 0) + 1)
     }
-    this.meta.width = this.page.width
-    this.meta.height = this.page.height
+    this.meta.width = Math.round(this.page.width)
+    this.meta.height = Math.round(this.page.height)
 
     const json = JSON.stringify(event)
     if (this.events.length === 0) this.eventsFrom = event.timestamp

@@ -2,19 +2,19 @@
 
 |  | This project | rrweb |
 |---|---:|---:|
-| Minified | 19.6 KB | 188 KB |
-| Gzipped | 7.6 KB | 57.8 KB |
+| Minified | 20.2 KB | 188 KB |
+| Gzipped | 7.8 KB | 57.8 KB |
 
 ### Time taken from the page
 
 |  | Without recording | This project adds | rrweb adds |
 |---|---:|---:|---:|
-| First snapshot of 9,000 nodes |  | 17 ms | 26 ms |
-| Add 1,000 rows | 1.9 ms | 15 ms | 27 ms |
-| Shuffle 1,000 rows | 21 ms | 5.9 ms | 35 ms |
-| Change 3,000 texts | 11 ms | 5.4 ms | 3.4 ms |
-| Toggle 1,000 classes, twice | 1.0 ms | 3.1 ms | 1.8 ms |
-| Replace all rows | 15 ms | 14 ms | 27 ms |
+| First snapshot of 9,000 nodes |  | 16 ms | 21 ms |
+| Add 1,000 rows | 1.6 ms | 15 ms | 22 ms |
+| Shuffle 1,000 rows | 18 ms | 5.0 ms | 30 ms |
+| Change 3,000 texts | 11 ms | 5.1 ms | 3.7 ms |
+| Toggle 1,000 classes, twice | 1.0 ms | 3.0 ms | 1.6 ms |
+| Replace all rows | 14 ms | 15 ms | 27 ms |
 
 ### Data sent, gzipped
 
@@ -31,8 +31,8 @@
 
 |  | Typical jump | Slowest jump | Sent by the browser, gzipped |
 |---|---:|---:|---:|
-| This project | 21 ms | 28 ms | 70.5 KB |
-| rrweb | 33 ms | 56 ms | 78.3 KB |
-| rrweb with checkpoints | 46 ms | 52 ms | 553 KB |
+| This project | 21 ms | 27 ms | 70.5 KB |
+| rrweb | 42 ms | 60 ms | 78.3 KB |
+| rrweb with checkpoints | 45 ms | 50 ms | 553 KB |
 
 Measured with `pnpm bench` on Apple M4 Pro, darwin arm64, Chrome 159.0.8154.113, against rrweb 2.4.2. Times are medians of 9 runs.

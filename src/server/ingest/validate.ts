@@ -1,8 +1,11 @@
+import { MAX_DEPTH } from '../../engine/page.ts'
 import type { Batch } from '../../shared/protocol.ts'
 import type { EventData } from '../../shared/types.ts'
 
 const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/
 const MAX_USER_LENGTH = 200
+/** The last date that JavaScript can represent. */
+export const MAX_TIME = 8.64e15
 
 type Check = (value: unknown) => boolean
 
@@ -10,8 +13,8 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const isNumber: Check = (value) => Number.isFinite(value)
 const isId: Check = (value) => Number.isSafeInteger(value)
-/** The range of dates that JavaScript can represent. */
-const isTime: Check = (value) => isNumber(value) && (value as number) > 0 && (value as number) <= 8.64e15
+const isTime: Check = (value) => isNumber(value) && (value as number) > 0 && (value as number) <= MAX_TIME
+const isSize: Check = (value) => isNumber(value) && (value as number) >= 0 && (value as number) <= 100_000
 const isString: Check = (value) => typeof value === 'string'
 const listOf = (check: Check): Check => (value) => Array.isArray(value) && value.every(check)
 const mapOf = (check: Check): Check => (value) => isObject(value) && Object.values(value).every(check)
@@ -55,7 +58,7 @@ function isTree(top: unknown, isTopRoot: boolean): boolean {
   const waiting = [{ node: top, depth: 0, isRoot: isTopRoot }]
   while (waiting.length > 0) {
     const { node, depth, isRoot } = waiting.pop()!
-    if (!isObject(node) || depth > 1000 || !Object.hasOwn(NODE_CHECKS, String(node.type))) return false
+    if (!isObject(node) || depth > MAX_DEPTH || !Object.hasOwn(NODE_CHECKS, String(node.type))) return false
     if (isRoot !== isRootType(node.type) || !NODE_CHECKS[String(node.type)]!(node)) return false
     for (const child of (node.childNodes as unknown[] | undefined) ?? []) {
       waiting.push({ node: child, depth: depth + 1, isRoot: false })
@@ -69,8 +72,8 @@ const EVENT_CHECKS: Record<EventData['type'], Check> = {
   snapshot: shape({
     document: (value) => isObject(value) && value.type === 'document' && isTree(value, true),
     sheets: listOf(isSheet),
-    width: isNumber,
-    height: isNumber,
+    width: isSize,
+    height: isSize,
     scroll: mapOf(isOffset),
     focus: optional(isId),
     pointer: optional(isOffset),
@@ -96,7 +99,7 @@ const EVENT_CHECKS: Record<EventData['type'], Check> = {
   input: shape({ id: isId, state: isState, byUser: isTrueOrMissing }),
   rule: shape({ id: isId, index: isNumber, rule: nullable(isString) }),
   scroll: shape({ id: isId, x: isNumber, y: isNumber }),
-  resize: shape({ width: isNumber, height: isNumber }),
+  resize: shape({ width: isSize, height: isSize }),
   mouse: shape({ points: listOf((value) => Array.isArray(value) && value.length === 3 && value.every(isNumber)) }),
   click: shape({ id: isId, x: isNumber, y: isNumber, byPage: isTrueOrMissing }),
   focus: shape({ id: nullable(isId) }),

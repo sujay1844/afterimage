@@ -93,6 +93,25 @@ test.each([
   expect(splitRules(css)).toHaveLength(style.sheet!.cssRules.length)
 })
 
+test('forgets where an element was scrolled to when it moves, like the browser', async () => {
+  const { source, events } = mirrorPage(
+    '<!DOCTYPE html><main></main><div style="height: 20px; overflow: auto"><p style="height: 200px">x</p></div>',
+  )
+  const page = new VirtualPage()
+  const scrollNow = () => {
+    events.splice(0).forEach((event) => page.apply(event))
+    return Object.values(page.snapshot()!.scroll)
+  }
+  const box = source.querySelector('div')!
+  box.scrollTop = 50
+  await wait(100)
+  expect(scrollNow()).toEqual([[0, 50]])
+  source.querySelector('main')!.append(box)
+  await wait(100)
+  expect(box.scrollTop).toBe(0)
+  expect(scrollNow()).toEqual([])
+})
+
 describe('text timeline', () => {
   test('knows what was on the page, and when', async () => {
     const { source, events } = mirrorPage(

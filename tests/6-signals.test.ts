@@ -47,6 +47,7 @@ test('never lets a logged object throw into the page, and stays short', () => {
   const texts = events.filter((event) => event.type === 'console').map(({ text }) => text)
   expect(texts.slice(0, 4)).toEqual(['[object]', '[object]', '[object]', '<p>'])
   expect(texts).toHaveLength(5)
+  expect(texts[4]!.length).toBeLessThan(1500)
 })
 
 test('reports each request once, and none that the page gave up on', async () => {

@@ -44,13 +44,13 @@ rrweb is the library behind PostHog's replay, and it does more than this project
 
 | | This project | rrweb 2.4.2 |
 |---|---:|---:|
-| Recorder, gzipped | 7.6 KB | 57.8 KB |
-| First snapshot of 9,000 nodes | 17 ms | 26 ms |
-| Add 1,000 rows | 15 ms | 27 ms |
-| Shuffle 1,000 rows | 5.9 ms, 9.2 KB sent | 35 ms, 80.3 KB sent |
-| Change 3,000 texts | 5.4 ms | **3.4 ms** |
-| Toggle 1,000 classes, twice | 3.1 ms | **1.8 ms** |
-| Typical jump in a ten-minute session | 21 ms | 33 ms |
+| Recorder, gzipped | 7.8 KB | 57.8 KB |
+| First snapshot of 9,000 nodes | 16 ms | 21 ms |
+| Add 1,000 rows | 15 ms | 22 ms |
+| Shuffle 1,000 rows | 5.0 ms, 9.2 KB sent | 30 ms, 80.3 KB sent |
+| Change 3,000 texts | 5.1 ms | **3.7 ms** |
+| Toggle 1,000 classes, twice | 3.0 ms | **1.6 ms** |
+| Typical jump in a ten-minute session | 21 ms | 42 ms |
 
 rrweb wins when a page makes many tiny changes.
 
@@ -88,6 +88,7 @@ It runs three groups in headless Chrome and Node. Browser tests cover recording,
 - Images and fonts load from the original site. If it is gone, so are they. Icons and fonts that need the other site's permission stay blank, which you can see on MDN.
 - Canvas, video and WebGL are not recorded.
 - Frames and stylesheets from another origin stay out of reach, unless the stylesheet allows CORS.
+- Private values are removed from links, but not from the addresses of images and other files, because the replay needs those to load them.
 - Not noticed: `adoptedStyleSheets.push()`, edits to a single rule's `style`, relative addresses in `srcset`.
 - Search sees text in the page even if a stylesheet hides it.
 - Exported tests accept every `confirm()`, upload a made-up file, and leave out dragging and the browser's forward button.

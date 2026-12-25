@@ -50,7 +50,8 @@ Masking happens before anything is sent. The server cannot leak what it never go
 - Everything typed becomes dots of the same length, unless a field has `data-replay-unmask`.
 - Passwords, card numbers and one-time codes are always eight dots, so not even their length leaks. No setting turns that off.
 - `data-replay-mask` hides all text inside an element. `data-replay-block` replaces it with an empty box.
-- Values in web addresses are removed when their name or content looks private, such as `?token=` or an email address.
+- Everything inside editable text is hidden, including links, pictures and comments that were pasted in.
+- Parts of web addresses are removed when their name or content looks private, such as `?token=` or an email address. That covers links too, but not the addresses of images, which the replay needs.
 - Of the keyboard, only Enter, Escape, Tab and the arrows are recorded.
 
 ## 4. Delivery, exactly once
@@ -59,7 +60,7 @@ Masking happens before anything is sent. The server cannot leak what it never go
 
 The recorder numbers its batches and repeats each one until the server confirms it. The server ignores numbers it has seen, and holds back a batch that arrives before the one it follows. Together that makes "sent at least once" into "counted once".
 
-The server confirms a batch only after writing it to a journal and calling `fsync`. Work happens afterwards, in memory. Every five seconds it stores the open sessions, 25 at a time so that it can answer requests in between, and deletes the journal files it no longer needs. After a crash it reads the journal again, and because every session remembers its last stored batch, nothing counts twice. One test kills the process with `kill -9` three times while batches are coming in, then checks that every confirmed event is there.
+The server confirms a batch only after writing it to a journal and calling `fsync`. Work happens afterwards, in memory. Every five seconds it stores the open sessions, 25 at a time so that it can answer requests in between, and deletes the journal files it no longer needs. After a crash it reads the journal again, and because every session remembers its last stored batch, nothing counts twice. If a session cannot be read at that moment, its batches stay in the journal and are tried again with every save. One test kills the process with `kill -9` three times while batches are coming in, then checks that every confirmed event is there.
 
 A recording that makes no sense, say a page nested 20,000 levels deep, is given up on its own. The other sessions in the same group are stored as usual.
 

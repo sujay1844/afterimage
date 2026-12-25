@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, test } from 'vitest'
 import { createHttpServer } from '../../src/server/http.ts'
+import type { RecordedEvent } from '../../src/shared/types.ts'
 import { at, batch, createFolder, openBackend, readAll, SESSION, setText, snapshot } from './helpers.ts'
 
 const cleanups: (() => unknown)[] = []
@@ -57,6 +58,7 @@ describe('ingest', () => {
       batch(1, [{ type: 'nonsense', timestamp: 1 } as never]),
       batch(1, [{ type: 'constructor', timestamp: 1 } as never]),
       batch(1, [at(0, { type: 'mutation', texts: [{ id: 1 }] } as never)]),
+      batch(1, [at(0, { type: 'mutation', adds: [{ parentId: 1, nextId: null, node: { type: 'document', id: 9, childNodes: [] } }] } as never)]),
       batch(1, [at(0, { type: 'mutation', adds: [{ parentId: 1, nextId: null, node: deep }] } as never)]),
     ]
     for (const body of invalid) expect((await send(body)).status).toBe(400)
@@ -90,6 +92,18 @@ describe('dashboard API', () => {
     expect(await (await fetch(`${base}/api/search?q=hello`)).json()).toMatchObject([
       { session: { id: SESSION }, hits: [{ text: 'hello world' }] },
     ])
+  })
+
+  test('is not broken by times and sizes that the database cannot hold', async () => {
+    const { base, send } = await startServer()
+    const latest = 8.64e15
+    const times = [{ ...at(0, snapshot('a')), timestamp: latest }, { type: 'focus', id: null, timestamp: 1 }, { type: 'focus', id: null, timestamp: latest }]
+    expect((await send(batch(1, times as RecordedEvent[]))).status).toBe(200)
+    expect((await send(batch(2, [at(1, { type: 'resize', width: 2 ** 60, height: 1 })]))).status).toBe(400)
+    await fetch(`${base}/api/sessions/${SESSION}`)
+
+    expect(await (await fetch(`${base}/api/sessions`)).json()).toMatchObject([{ id: SESSION, endedAt: latest }])
+    expect((await fetch(`${base}/api/sessions/${SESSION}`, { method: 'DELETE' })).status).toBe(204)
   })
 
   test('streams a live session, and tells the recorder that it is watched', async () => {

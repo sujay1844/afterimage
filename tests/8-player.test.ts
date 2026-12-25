@@ -185,6 +185,57 @@ describe('playing', () => {
     expect(textOf(player)).toBe(String(Math.floor((player.time - START) / 100)))
   })
 
+  test('is not disturbed by a download that no longer matters', async () => {
+    const { recording } = toRecording(timed(count(60), 100), 5)
+    const load = async (ordinal: number) => {
+      if (ordinal > 4) await wait(150)
+      if (ordinal === 5) throw new Error('Offline')
+      return recording.load(ordinal)
+    }
+    const player = openPlayer({ ...recording, load })
+    player.playFrom(START)
+    await wait(80)
+    void player.seek(START + 5000)
+    await wait(400)
+    expect(player.state).toMatchObject({ status: 'playing', error: null })
+    player.pause()
+
+    void player.seek(START + 1700)
+    await player.seek(START + 5000)
+    await wait(150)
+    expect(player.state.status).toBe('paused')
+  })
+
+  test('plays everything it has before it reports a failed download', async () => {
+    const { recording } = toRecording(timed(count(60), 100), 5)
+    const load = (ordinal: number) => (ordinal === 5 ? Promise.reject(new Error('Offline')) : recording.load(ordinal))
+    const player = openPlayer({ ...recording, load })
+    player.playFrom(START)
+    await wait(300)
+    expect(player.state).toMatchObject({ status: 'playing', error: null })
+    await expect.poll(() => player.state.error, { timeout: 5000 }).toBe('Offline')
+    expect(player.time).toBe(START + 2000)
+  })
+
+  test('plays from where it was sent after it had ended', async () => {
+    const { recording } = toRecording(timed(count(60), 100), 5)
+    const player = openPlayer(recording)
+    await player.seek(recording.to)
+    expect(player.state.status).toBe('ended')
+    void player.seek(START + 3000)
+    player.play()
+    await wait(200)
+    expect(player.time).toBeGreaterThan(START + 3000)
+  })
+
+  test('says so when a page cannot be shown at all', async () => {
+    const broken = structuredClone(first) as SnapshotEvent
+    Object.assign(broken.document.childNodes[0]!, { attributes: { 'a b': '' } })
+    const player = openPlayer(toRecording(timed([broken, page(1)], 100), 5).recording)
+    expect(await player.seek(START)).toBe(false)
+    expect(player.state).toMatchObject({ status: 'paused', error: expect.any(String) })
+  })
+
   test('goes on after an event that makes no sense', async () => {
     const events = timed(count(10), 50)
     events[3] = { type: 'mutation', adds: [{ parentId: 5, nextId: null, node: 4 }], timestamp: events[3]!.timestamp }

@@ -10,6 +10,9 @@ import type {
 } from '../shared/types.ts'
 import { splitRules } from './css.ts'
 
+/** Real pages stay far below this. Made-up ones may not, and every walk up the tree gets slower with it. */
+export const MAX_DEPTH = 1000
+
 /** A node of a page that exists only as data. Siblings are linked, so inserting never has to search. */
 export type PageNode = {
   id: number
@@ -128,12 +131,12 @@ export class VirtualPage {
     const changed = new Set<PageNode>()
     for (const { id, css } of changes.sheets ?? []) this.sheets.set(id, css)
 
-    const detached = (changes.removes ?? []).map((id) => this.nodes.get(id)).filter((node) => node !== undefined)
+    const detached = [...new Set(changes.removes)].map((id) => this.nodes.get(id)).filter((node) => node !== undefined)
     for (const node of detached) {
       if (node.parent) changed.add(node.parent)
       detach(node)
       // Browsers forget where a moved element was scrolled to.
-      for (const { id } of descend(node)) this.scroll.delete(id)
+      if (this.scroll.size > 0) for (const { id } of descend(node)) this.scroll.delete(id)
     }
     for (const { parentId, nextId, node } of changes.adds ?? []) {
       const parent = this.nodes.get(parentId)
@@ -194,9 +197,7 @@ export class VirtualPage {
   }
 
   private isAttached(node: PageNode): boolean {
-    let current: PageNode | null = node
-    while (current && current !== this.document) current = current.parent
-    return current !== null
+    return closest(node, (current) => current === this.document) !== null
   }
 
   /** An id that has since been given to a newer node is left alone. */
@@ -229,6 +230,16 @@ export class VirtualPage {
   private append(parent: PageNode, children: SerializedChild[]): void {
     for (const child of children) insertBefore(parent, this.build(child), null)
   }
+}
+
+/** The first match among a node and its ancestors. */
+export function closest(node: PageNode, matches: (node: PageNode) => boolean): PageNode | null {
+  let depth = 0
+  for (let current: PageNode | null = node; current; current = current.parent) {
+    if (matches(current)) return current
+    if (depth++ > MAX_DEPTH) throw new Error('The page is nested too deeply')
+  }
+  return null
 }
 
 export function* childrenOf(node: PageNode): Generator<PageNode> {
@@ -284,9 +295,7 @@ function createNode(serialized: SerializedNode): PageNode {
 /** A browser refuses to put a node inside itself. A made-up recording may ask for it anyway. */
 function canContain(parent: PageNode, child: PageNode): boolean {
   if (child.type === 'document' || child.type === 'shadow') return false
-  let current: PageNode | null = parent
-  while (current && current !== child) current = current.parent
-  return current === null
+  return closest(parent, (current) => current === child) === null
 }
 
 function detach(node: PageNode): void {

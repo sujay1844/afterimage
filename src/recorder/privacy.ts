@@ -20,8 +20,9 @@ const HARMLESS_ATTRIBUTES = new Set(
   data-replay-mask data-replay-unmask data-replay-block`.split(/\s+/),
 )
 /** Drawings have too many attributes to list, and only these can hold content. */
-const SVG_CONTENT = /^(data-|aria-|on)|href$|^(title|desc)$/
+const SVG_CONTENT = /^(data-|aria-|on)|href$|^(xlink:)?(title|desc)$/
 export const CSS_URL = /url\(\s*(['"]?)(.*?)\1\s*\)/g
+const CSS_IMAGE_SET = /image-set\([^;]*\)/g
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
 const ALWAYS_SECRET = /password|cc-|one-time-code/
 const BUTTON_TYPES = new Set(['button', 'submit', 'reset', 'image'])
@@ -29,6 +30,8 @@ const SECRET_PARAMETER =
   /token|key|secret|pass|code|auth|session|signature|jwt|sid|mail|phone|tel|name|user|address|birth|card|iban|search|query|^(q|s|term|text|msg|message)$/i
 /** Values that look like something a person wrote, or like a credential. Ids and page names look different. */
 const SECRET_VALUE = /[\s@]|^.{41,}$/
+/** The same for a part of a path, which is often a long title. */
+const SECRET_SEGMENT = /[\s@]|%(20|40)|(?=\w*\d)\w{32,}/i
 
 /** Decides what may leave the browser. Nothing it hides is ever sent. */
 export class Privacy {
@@ -55,9 +58,15 @@ export class Privacy {
     return element.matches(this.mask)
   }
 
+  /** Whether everything inside the element is hidden. In editable text that includes links, pictures and comments. */
+  hidesContents(element: Element): boolean {
+    return this.startsMask(element) || ((element as HTMLElement).isContentEditable && this.hidesField(element))
+  }
+
   isInsideMask(node: Node): boolean {
-    for (let current: Node | null = node; current; current = parentAcrossRoots(current)) {
-      if (isElement(current) && this.startsMask(current)) return true
+    if (isElement(node) && this.startsMask(node)) return true
+    for (let current = parentAcrossRoots(node); current; current = parentAcrossRoots(current)) {
+      if (isElement(current) && this.hidesContents(current)) return true
     }
     return false
   }
@@ -71,14 +80,7 @@ export class Privacy {
 
   text(text: string, parent: Element | null, isMasked: boolean): string {
     if (isMasked) return hide(text)
-    const isTyped = parent && (isTag(parent, 'textarea') || (parent as HTMLElement).isContentEditable)
-    return isTyped && this.hidesField(parent) ? hide(text) : text
-  }
-
-  /** Whether the element was typed or pasted into editable text, like a link or a picture in a message. */
-  isTyped(element: Element): boolean {
-    const parent = element.parentElement as HTMLElement | null
-    return Boolean(parent?.isContentEditable) && this.hidesField(parent!)
+    return parent && isTag(parent, 'textarea') && this.hidesField(parent) ? hide(text) : text
   }
 
   attribute(element: Element, name: string, value: string, isMasked: boolean): string {
@@ -89,7 +91,7 @@ export class Privacy {
     if (!isMasked) return value
     const isHarmless = element.namespaceURI === SVG_NAMESPACE ? !SVG_CONTENT.test(name) : HARMLESS_ATTRIBUTES.has(name)
     if (!isHarmless) return ''
-    return name === 'style' ? value.replace(CSS_URL, 'none') : value
+    return name === 'style' ? value.replace(CSS_URL, 'none').replace(CSS_IMAGE_SET, 'none') : value
   }
 
   fieldValue(element: Element, value: string, isMasked: boolean): string {
@@ -113,15 +115,34 @@ function hide(text: string): string {
   return text.replace(/\S/g, '•')
 }
 
-/** Removes values from a URL that are likely to be private. */
+/** Removes what is likely to be private from an address. */
 export function redactUrl(value: string, base: string): string {
+  if (value.startsWith('#')) return redactHash(value)
   const url = URL.parse(value, base)
-  if (!url) return value
+  if (!url) return '(unreadable address)'
+  if (url.protocol === 'data:') return 'data:'
   url.username = ''
   url.password = ''
-  for (const [name, content] of [...url.searchParams]) {
-    if (SECRET_PARAMETER.test(name) || SECRET_VALUE.test(content)) url.searchParams.set(name, 'redacted')
-  }
-  if (SECRET_PARAMETER.test(url.hash) || SECRET_VALUE.test(url.hash)) url.hash = ''
+  url.pathname = redactPath(url.pathname)
+  url.search = redactQuery(url.search)
+  url.hash = redactHash(url.hash)
   return url.href
+}
+
+function redactPath(path: string): string {
+  return path.split('/').map((segment) => (SECRET_SEGMENT.test(segment) ? 'redacted' : segment)).join('/')
+}
+
+function redactQuery(query: string): string {
+  const parameters = new URLSearchParams(query)
+  const secret = [...parameters].filter(([name, value]) => SECRET_PARAMETER.test(name) || SECRET_VALUE.test(value))
+  for (const [name] of secret) parameters.set(name, 'redacted')
+  return secret.length > 0 ? parameters.toString() : query
+}
+
+/** Some sites keep a whole address after the hash, and some only its parameters. */
+function redactHash(hash: string): string {
+  const [path = '', ...query] = hash.split('?')
+  if (query.length > 0) return `${redactPath(path)}?${redactQuery(query.join('?'))}`
+  return path.includes('=') ? `#${redactQuery(path.slice(1))}` : redactPath(path)
 }

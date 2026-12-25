@@ -53,8 +53,8 @@ describe('privacy', () => {
       <iframe srcdoc="<input value='secret-frame'>"></iframe><x-field value="secret-custom"></x-field>
       <div contenteditable><a href="/secret-link" data-mention="secret-friend">hi</a></div>
       <section data-replay-mask><i data-x="secret-data" aria-description="secret-aria" class="kept"
-        style="color: red; background: url(/secret-image)">x</i>
-        <svg viewBox="0 0 9 9"><a xlink:href="/secret-svg"><path d="M0 0"/></a></svg>
+        style="color: red; background: url(/secret-image)">x</i><b style="background: image-set('/secret-set' 1x)"></b>
+        <svg viewBox="0 0 9 9"><a xlink:href="/secret-svg" xlink:title="secret-hint"><path d="M0 0"/></a></svg>
         <select><option label="secret-label">secret-option</option></select><video poster="/secret-poster"></video>
       </section>`,
       {},
@@ -66,6 +66,24 @@ describe('privacy', () => {
     const sent = JSON.stringify(events)
     expect(sent).not.toMatch(/secret/)
     expect(sent).toMatch(/"class":"kept".*color: red.*M0 0/)
+  })
+
+  test('hides everything inside editable text, however it got there', async () => {
+    const CONTENT = `<!-- secret-comment --><span contenteditable="false" title="secret-a"><a href="/secret-b">secret-c</a><img src="/secret-d" alt="secret-e"></span>
+      <svg><text>secret-f</text><a href="/secret-g"></a></svg><math><mi>secret-h</mi></math>`
+    const { source, events } = mirrorPage(`<!DOCTYPE html><div contenteditable class="kept">${CONTENT}</div><p>public</p>`, {})
+    const editor = source.querySelector('div')!
+    editor.insertAdjacentHTML('beforeend', CONTENT)
+    await wait()
+    for (const text of source.querySelectorAll('mi, text, a')) text.textContent = 'secret-later'
+    source.querySelector('span')!.append('secret-append')
+    source.querySelector('img')!.setAttribute('alt', 'secret-alt')
+    editor.firstChild!.nodeValue = 'secret-comment-later'
+    await wait()
+
+    const sent = JSON.stringify(events)
+    expect(sent).not.toMatch(/secret/)
+    expect(sent).toMatch(/"class":"kept".*public/)
   })
 
   test('says nothing about blocked fields, and replaces what is blocked or unblocked later', async () => {
@@ -104,7 +122,27 @@ describe('privacy', () => {
       'https://shop.test/find?q=redacted&note=redacted&jwt=redacted&page=2&id=fenland-diamond',
     )
     expect(redactUrl('/reset?token=abc&page=2#access_token=x', 'https://me:pw@shop.test/')).toBe(
-      'https://shop.test/reset?token=redacted&page=2',
+      'https://shop.test/reset?token=redacted&page=2#access_token=redacted',
     )
+    const redact = (value: string) => redactUrl(value, 'https://shop.test/').replace('https://shop.test', '')
+    expect(redact('/#/find?q=blue+shoes&page=2')).toBe('/#/find?q=redacted&page=2')
+    expect(redact('/#/note/Ada%20Lovelace')).toBe('/#/note/redacted')
+    expect(redact('/u/ada@example.com/edit')).toBe('/u/redacted/edit')
+    expect(redact('/reset/0123456789abcdef0123456789abcdef')).toBe('/reset/redacted')
+    expect(redact('/blog/how-we-built-a-session-replay-engine-in-2026-from-scratch#why')).toBe(
+      '/blog/how-we-built-a-session-replay-engine-in-2026-from-scratch#why',
+    )
+    expect(redact('data:image/png;base64,secret')).toBe('data:')
+    expect(redact('https://me:pw@host:99999/?token=abc')).not.toMatch(/pw|abc/)
+  })
+
+  test('hides what is private in links, but not in addresses the page needs to look right', () => {
+    const { events } = mirrorPage(
+      '<!DOCTYPE html><a href="/reset?token=secret-a">x</a><form action="/go?key=secret-b"></form><a href="#top">y</a><img src="/kite.png?key=1">',
+      {},
+    )
+    const sent = JSON.stringify(events)
+    expect(sent).not.toMatch(/secret/)
+    expect(sent).toMatch(/"href":"#top".*kite\.png\?key=1/)
   })
 })

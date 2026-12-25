@@ -12,7 +12,8 @@ const ID_LENGTH_BYTES = 1
 const SAVE_CHUNK = 25
 const SQLITE_CONSTRAINT = 19
 
-export type Received = { status: 'accepted'; session: ActiveSession } | { status: 'refused' }
+type Refusal = 'refused' | 'busy'
+export type Received = { status: 'accepted'; session: ActiveSession } | { status: Refusal }
 
 /**
  * Takes batches in, and gets them into storage.
@@ -29,6 +30,8 @@ export class Pipeline {
   private saving: Promise<void> = Promise.resolve()
   /** Kept until they are stored, so that a full disk delays data but never drops it. */
   private unsaved: SessionUpdate[] = []
+  /** Batches from the journal whose session could not be read from the disk yet. */
+  private unread: Buffer[] = []
   /** Sessions whose recordings make no sense. They must not get in the way of the others. */
   private readonly broken = new Set<string>()
 
@@ -41,15 +44,20 @@ export class Pipeline {
   async recover(): Promise<number> {
     await this.store.deleteOrphans()
     const records = await this.journal.open()
-    for (const record of records) {
-      const batch = this.decode(record)
-      if (!batch) continue
-      const { sessionId, userAgent } = batch
-      // One session that cannot be read must not keep the server from starting.
-      await this.process(batch, userAgent, record.length).catch((error) => this.giveUp(sessionId, error))
-    }
+    for (const record of records) await this.replay(record)
     await this.save()
     return records.length
+  }
+
+  /** One session that cannot be read must not keep the server from starting, so it is tried again with every save. */
+  private async replay(record: Buffer): Promise<void> {
+    const batch = this.decode(record)
+    if (!batch) return
+    const status = await this.process(batch, batch.userAgent, record.length).then(
+      (received) => received.status,
+      (error) => console.error(`Session ${batch.sessionId} could not be read:`, error),
+    )
+    if (status === undefined || status === 'busy') this.unread.push(record)
   }
 
   receive(batch: Batch, userAgent: string): Promise<Received> {
@@ -95,18 +103,16 @@ export class Pipeline {
     const record = this.encode(batch, userAgent)
     if (!record || this.broken.has(batch.sessionId)) return { status: 'refused' }
     await this.journal.append(record)
-    const session = await this.process(batch, userAgent, record.length)
-    return session ? { status: 'accepted', session } : { status: 'refused' }
+    return this.process(batch, userAgent, record.length)
   }
 
-  private async process(batch: Batch, userAgent: string, bytes: number): Promise<ActiveSession | null> {
+  private async process(batch: Batch, userAgent: string, bytes: number): Promise<Received> {
     const { sessionId } = batch
-    if (this.broken.has(sessionId)) return null
+    if (this.broken.has(sessionId)) return { status: 'refused' }
     const session = await this.open(sessionId, userAgent)
-    return this.attempt(sessionId, () => {
-      session.receive(batch, bytes)
-      return session
-    })
+    const isTaken = this.attempt(sessionId, () => session.receive(batch, bytes))
+    if (isTaken === null) return { status: 'refused' }
+    return isTaken ? { status: 'accepted', session } : { status: 'busy' }
   }
 
   /** Failing to read from the disk says nothing about the session, so the next batch tries again. */
@@ -138,6 +144,7 @@ export class Pipeline {
     const current = await this.journal.rotate()
     // Everything in the older files is applied to its session once these are done.
     await Promise.allSettled(this.inFlight)
+    for (const record of this.unread.splice(0)) await this.replay(record)
 
     const opened = await Promise.allSettled(this.sessions.values())
     const sessions = opened.filter((result) => result.status === 'fulfilled').map(({ value }) => value)
@@ -161,7 +168,7 @@ export class Pipeline {
     const records = sessions.flatMap(({ earlyBatches, userAgent }) =>
       earlyBatches.map((batch) => this.encode(batch, userAgent)).filter((record) => record !== null),
     )
-    await Promise.all(records.map((record) => this.journal.append(record)))
+    await Promise.all([...records, ...this.unread].map((record) => this.journal.append(record)))
     await this.journal.deleteBefore(current)
   }
 

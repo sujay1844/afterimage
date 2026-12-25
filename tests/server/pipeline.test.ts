@@ -2,7 +2,7 @@ import { appendFile, type FileHandle, readdir, writeFile } from 'node:fs/promise
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import { VirtualPage } from '../../src/engine/page.ts'
-import type { SerializedChild } from '../../src/shared/types.ts'
+import type { EventData, SerializedChild } from '../../src/shared/types.ts'
 import { Journal } from '../../src/server/ingest/journal.ts'
 import { at, batch, createFolder, openBackend, readAll, readFiles, SESSION, setText, snapshot, START } from './helpers.ts'
 
@@ -212,6 +212,79 @@ describe('pipeline', () => {
     vi.spyOn(store, 'readEvents').mockRejectedValueOnce(new Error('too many open files'))
     await expect(pipeline.receive(batch(2, [at(1, setText('b'))]), 'test')).rejects.toThrow('too many')
     expect(await pipeline.receive(batch(2, [at(1, setText('b'))]), 'test')).toMatchObject({ status: 'accepted' })
+  })
+
+  test('keeps confirmed batches when the disk cannot be read while starting', async () => {
+    const folder = await createFolder()
+    const first = openBackend(folder)
+    await first.pipeline.recover()
+    await first.pipeline.receive(batch(1, [at(0, snapshot('a'))]), 'test')
+    await first.pipeline.save()
+    await first.pipeline.receive(batch(2, [at(1, setText('b'))]), 'test')
+
+    const second = openBackend(folder)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const read = vi.spyOn(second.store, 'readEvents').mockRejectedValue(new Error('too many open files'))
+    await second.pipeline.recover()
+    read.mockRestore()
+    vi.mocked(console.error).mockRestore()
+    // Before the next save, so this one has to wait for the batch that is still in the journal.
+    expect(await second.pipeline.receive(batch(3, [at(2, setText('c'))]), 'test')).toMatchObject({ status: 'accepted' })
+    await second.pipeline.save()
+    expect((await readAll(second.store)).map(({ timestamp }) => (timestamp - START) / 1000)).toEqual([0, 1, 2])
+    expect(second.store.get(SESSION)!.gapCount).toBe(0)
+  })
+
+  test('skips every gap that is old enough, and keeps count when a batch is empty', async () => {
+    const { pipeline, store } = openBackend(await createFolder())
+    await pipeline.recover()
+    await pipeline.receive(batch(1, [at(0, snapshot('a'))]), 'test')
+    for (let index = 1; index <= 20; index++) await pipeline.receive(batch(index * 2 + 1, [at(index, setText(String(index)))]), 'test')
+    await pipeline.save(Date.now() + 11_000)
+    expect(store.get(SESSION)).toMatchObject({ eventCount: 21, gapCount: 20, lastSequence: 41 })
+
+    await pipeline.receive({ ...batch(42, []), isLeaving: true }, 'test')
+    await pipeline.save(Date.now() + 61_000)
+    await pipeline.receive(batch(43, [at(90, setText('back'))]), 'test')
+    await pipeline.save()
+    expect(store.get(SESSION)).toMatchObject({ eventCount: 22, gapCount: 20 })
+  })
+
+  test('asks for a batch again when there is no room to let it wait', async () => {
+    const { pipeline, store } = openBackend(await createFolder())
+    await pipeline.recover()
+    const large = 'x'.repeat(5 * 1024 * 1024)
+    expect(await pipeline.receive(batch(2, [at(1, setText(large))]), 'test')).toMatchObject({ status: 'accepted' })
+    expect(await pipeline.receive(batch(3, [at(2, setText(large))]), 'test')).toEqual({ status: 'busy' })
+    await pipeline.receive(batch(1, [at(0, snapshot('a'))]), 'test')
+    expect(await pipeline.receive(batch(3, [at(2, setText('c'))]), 'test')).toMatchObject({ status: 'accepted' })
+    await pipeline.save()
+    expect(store.get(SESSION)).toMatchObject({ eventCount: 3, gapCount: 0 })
+  })
+
+  test('is not slowed down by recordings made for that', async () => {
+    const { pipeline, store } = openBackend(await createFolder())
+    await pipeline.recover()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const item = (id: number): SerializedChild => ({ type: 'element', id, tagName: 'b', attributes: {}, childNodes: [] })
+    const count = 30_000
+    const ids = Array.from({ length: count }, (_, index) => 100 + index)
+    const many = ids.map((id) => ({ parentId: 4, nextId: null, node: item(id) }))
+    const chain = ids.map((id, index) => ({ parentId: index === 0 ? 4 : id - 1, nextId: null, node: item(id) }))
+    const attacks: Record<string, EventData[]> = {
+      'repeated-removes': [{ type: 'mutation', adds: many }, { type: 'mutation', removes: Array(count).fill(4) }],
+      'nested-adds': [{ type: 'mutation', adds: chain }],
+      'css-comments': [{ type: 'mutation', styles: [{ id: 4, css: `a${'/**/'.repeat(count)}` }] }, { type: 'rule', id: 4, index: 0, rule: 'b {}' }],
+    }
+    for (const [name, events] of Object.entries(attacks)) {
+      const start = performance.now()
+      const timed = events.map((event, index) => at(index + 1, event))
+      await pipeline.receive(batch(1, [at(0, snapshot('a')), ...timed], name), 'test')
+      expect(performance.now() - start, name).toBeLessThan(1500)
+    }
+    vi.mocked(console.error).mockRestore()
+    await pipeline.save()
+    expect(store.get('nested-adds')).toBeUndefined()
   })
 
   test('keeps counting time when the clock is set back', async () => {

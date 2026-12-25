@@ -1,5 +1,5 @@
 import type { RecordedEvent } from '../shared/types.ts'
-import { childrenOf, descend, type PageNode, type PageUpdate } from './page.ts'
+import { childrenOf, closest, descend, type PageNode, type PageUpdate } from './page.ts'
 
 /** A piece of text and the time it was on the page. */
 export type TextMoment = { nodeId: number; text: string; from: number; to: number }
@@ -126,8 +126,7 @@ function blockOf(node: PageNode): PageNode {
 }
 
 function isReadable(block: PageNode): boolean {
-  for (let node: PageNode | null = block; node; node = node.parent) if (isUnreadable(node)) return false
-  return true
+  return closest(block, isUnreadable) === null
 }
 
 /** Only sees what the markup says. Elements hidden by a stylesheet still count as readable. */

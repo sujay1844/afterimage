@@ -6,22 +6,28 @@ export function splitRules(css: string): string[] {
   const rules: string[] = []
   let start = 0
   let depth = 0
+  /** Whether there has been nothing but space and comments since the last rule. */
+  let isBlank = true
 
   const finish = (end: number) => {
     const rule = css.slice(start, end).trim()
     if (rule && !rule.startsWith('@charset')) rules.push(rule)
     start = end
+    isBlank = true
   }
 
   for (let i = 0; i < css.length; i++) {
-    const char = css[i]
-    if (char === '\\') i++
-    else if (char === '"' || char === "'") i = skipString(css, i)
-    else if (char === '/' && css[i + 1] === '*') {
+    const char = css[i]!
+    if (char === '/' && css[i + 1] === '*') {
       const end = css.indexOf('*/', i + 2)
       i = end === -1 ? css.length : end + 1
-      if (depth === 0 && !css.slice(start, i + 1).replace(/\/\*[\s\S]*?\*\//g, '').trim()) start = i + 1
-    } else if (char === '(' && /url$/i.test(css.slice(i - 3, i))) i = skipUrl(css, i)
+      if (isBlank) start = i + 1
+      continue
+    }
+    if (char.trim()) isBlank = false
+    if (char === '\\') i++
+    else if (char === '"' || char === "'") i = skipString(css, i)
+    else if (char === '(' && /url$/i.test(css.slice(i - 3, i))) i = skipUrl(css, i)
     else if (char === '{') depth++
     else if (char === '}') {
       depth = Math.max(0, depth - 1)

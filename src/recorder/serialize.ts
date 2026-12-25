@@ -8,10 +8,12 @@ import type {
   SerializedElement,
   SerializedRoot,
 } from '../shared/types.ts'
-import { CSS_URL, Privacy, type PrivacyOptions } from './privacy.ts'
+import { CSS_URL, Privacy, type PrivacyOptions, redactUrl } from './privacy.ts'
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml'
 const URL_ATTRIBUTES = new Set(['src', 'href', 'poster'])
+/** Addresses that only matter when they are followed, so hiding a part of them changes nothing on the page. */
+const LINK_ATTRIBUTES = new Set(['action', 'formaction'])
 const NEVER_VISIBLE = new Set(['script', 'noscript'])
 
 /** Turns live DOM nodes into JSON-safe data, and remembers which ones the player already has. */
@@ -88,16 +90,13 @@ export class Serializer {
     return this.privacy.text(node.nodeValue!, parent, isMasked)
   }
 
-  /** Attributes of elements inside editable text are hidden together with the text. */
-  hidesAttributes(element: Element, isMasked = this.privacy.isInsideMask(element)): boolean {
-    return isMasked || this.privacy.isTyped(element)
-  }
-
-  attribute(element: Element, name: string, isHidden = this.hidesAttributes(element)): string | null {
+  attribute(element: Element, name: string, isMasked = this.privacy.isInsideMask(element)): string | null {
     const value = element.getAttribute(name)
     if (value === null) return null
-    const visible = this.privacy.attribute(element, name, value, isHidden)
+    const visible = this.privacy.attribute(element, name, value, isMasked)
     if (name === 'style') return toAbsoluteCss(visible, element.baseURI)
+    const isLink = LINK_ATTRIBUTES.has(name) || (name.endsWith('href') && ['a', 'area'].includes(element.localName))
+    if (isLink) return visible && redactUrl(visible, element.baseURI)
     return URL_ATTRIBUTES.has(name) ? toAbsoluteUrl(visible, element.baseURI) : visible
   }
 
@@ -166,7 +165,7 @@ export class Serializer {
     this.placeholders.delete(element)
 
     const isMasked = isParentMasked || this.privacy.startsMask(element)
-    const isHidden = this.hidesAttributes(element, isMasked)
+    const areContentsMasked = isMasked || this.privacy.hidesContents(element)
     const root = this.rootOf(element)
     return {
       type: 'element',
@@ -174,12 +173,12 @@ export class Serializer {
       tagName: element.localName,
       namespace: element.namespaceURI === HTML_NAMESPACE ? undefined : element.namespaceURI!,
       attributes: Object.fromEntries(
-        Array.from(element.attributes, ({ name }) => [name, this.attribute(element, name, isHidden)!]),
+        Array.from(element.attributes, ({ name }) => [name, this.attribute(element, name, isMasked)!]),
       ),
-      childNodes: this.children(element, isMasked),
+      childNodes: this.children(element, areContentsMasked),
       state: this.state(element, isMasked),
       css: readCss(element),
-      root: root ? this.root(root, isMasked) : undefined,
+      root: root ? this.root(root, areContentsMasked) : undefined,
     }
   }
 }

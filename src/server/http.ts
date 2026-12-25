@@ -129,7 +129,8 @@ export function createHttpServer(options: ServerOptions): Server {
     if (!isBatch(batch)) throw new HttpError(400, 'Invalid batch')
 
     const received = await pipeline.receive(batch, request.headers['user-agent'] ?? '')
-    if (received.status === 'refused') throw new HttpError(410, 'This session is not accepted any more')
+    if (received.status === 'busy') throw new HttpError(503, 'Too many batches are waiting for a missing one')
+    if (received.status !== 'accepted') throw new HttpError(410, 'This session is not accepted any more')
     sendJson(response, { isWatched: received.session.watchers.size > 0 } satisfies IngestReply)
   }
 

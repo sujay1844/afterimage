@@ -76,9 +76,9 @@ function writeNavigation({ url, back = 0 }: Extract<Step, { kind: 'navigate' }>,
   if (visits.at(-1)!.url === url) return []
   const { pathname, search } = new URL(url)
   // Values that were removed for privacy cannot be compared.
-  const address = search.includes('=redacted') ? pathname : pathname + search
+  const [address] = (search.includes('=redacted') ? pathname : pathname + search).split(/(?<=\/)redacted(?=\/|$)/)
   const goBack = Array.from({ length: back }, () => 'await page.goBack()')
-  return [...goBack, `await expect(page).toHaveURL((url) => (url.pathname + url.search).startsWith(${quote(address)}))`]
+  return [...goBack, `await expect(page).toHaveURL((url) => (url.pathname + url.search).startsWith(${quote(address!)}))`]
 }
 
 export function writeLocator({ frames, index, ...query }: Locator): string {
