@@ -4,6 +4,8 @@ Session replay, written from scratch to find out how tools like PostHog and rrwe
 
 ![A session in the player, with its timeline and the story of what the visitor did](docs/session.webp)
 
+[Watch the one-minute demo](docs/demo.mp4). It follows a broken checkout from the customer's screen to a test that catches the bug.
+
 ## Try it
 
 You need Node 26, pnpm and Google Chrome.
