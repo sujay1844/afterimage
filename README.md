@@ -2,9 +2,9 @@
 
 Session replay, written from scratch to find out how tools like PostHog and rrweb work. It records what happens on a web page, plays it back, and lets you search what every visitor saw.
 
-https://github.com/user-attachments/assets/c5475a6b-77b9-44e5-b664-2c6416cbc408
+https://github.com/user-attachments/assets/7643a6fc-9e20-454f-9367-8a8cb8fa0b37
 
-The video follows a broken checkout from the customer's screen to a test that catches the bug.
+The video follows a broken checkout from the customer's screen to a test that catches the bug, and the fix that makes it pass.
 
 ## Try it
 
