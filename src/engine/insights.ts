@@ -12,8 +12,10 @@ export const INTERACTIVE_ROLES = new Set(
   'button link tab menuitem menuitemcheckbox menuitemradio switch checkbox radio option treeitem combobox'.split(' '),
 )
 const USER_EVENTS = new Set<RecordedEvent['type']>(['mouse', 'click', 'input', 'scroll', 'key', 'focus'])
-/** What counts as the page reacting to a click. */
-const REACTIONS = new Set<RecordedEvent['type']>(['mutation', 'input', 'scroll', 'navigate', 'snapshot', 'request', 'rule'])
+/** What counts as the page reacting to a click. An error does not help the user, but it says more than a dead click. */
+const REACTIONS = new Set<RecordedEvent['type']>([
+  'mutation', 'input', 'scroll', 'navigate', 'snapshot', 'request', 'rule', 'error',
+])
 
 type Click = { at: number; x: number; y: number; id: number; label: string; count: number; isInteractive: boolean }
 

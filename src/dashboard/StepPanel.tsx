@@ -94,7 +94,8 @@ function toEntries(steps: Step[], { markers }: SessionDetail): Record<Tab, Entry
   const frustration = markers
     .filter(({ kind }) => kind === 'rage' || kind === 'dead')
     .map(({ at, kind, label }): Entry => ({ at, icon: kind as IconName, text: MARKER_NAMES[kind], detail: label, tone: 'warn' }))
-  const story = mergeRepeats(steps.filter((step) => isStory(step)).map(toEntry))
+  // The console has the stack.
+  const story = mergeRepeats(steps.filter(isStory).map((step) => toEntry(step.kind === 'error' ? { ...step, stack: undefined } : step)))
   return {
     steps: [...story, ...frustration].sort((a, b) => a.at - b.at),
     console: steps.filter(({ kind }) => kind === 'console' || kind === 'error').map(toEntry),

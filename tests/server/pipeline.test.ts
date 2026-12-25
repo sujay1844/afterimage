@@ -299,6 +299,7 @@ describe('insights', () => {
         at(1.6, click),
         at(5, click),
         at(5.2, setText('reacted')),
+        at(7.9, click),
         at(8, { type: 'error', message: 'Cannot pay' }),
       ]),
       'test',
