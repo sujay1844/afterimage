@@ -41,6 +41,13 @@ export type SessionSummary = {
   isLive: boolean
 }
 
+/** One failure, and everyone who ran into it, latest first. */
+export type Problem = {
+  kind: MarkerKind
+  label: string
+  occurrences: (Pick<SessionSummary, 'user' | 'startedAt' | 'title'> & { sessionId: string; at: number })[]
+}
+
 export type Period = { from: number; to: number }
 
 export type BlockInfo = {

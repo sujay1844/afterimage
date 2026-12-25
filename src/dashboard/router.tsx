@@ -28,3 +28,10 @@ export function Link({ href, ...props }: ComponentProps<'a'> & { href: string })
   }
   return <a {...props} href={href} onClick={follow} />
 }
+
+/** How long before a problem to start playing, so that you see what led to it. */
+export const LEAD_IN = 1500
+
+export function momentBefore(sessionId: string, time: number): string {
+  return `/sessions/${sessionId}?t=${Math.max(time - LEAD_IN, 0)}`
+}

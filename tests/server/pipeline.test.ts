@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { VirtualPage } from '../../src/engine/page.ts'
 import type { EventData, SerializedChild } from '../../src/shared/types.ts'
 import { Journal } from '../../src/server/ingest/journal.ts'
+import { groupProblems } from '../../src/server/problems.ts'
 import { at, batch, createFolder, openBackend, readAll, readFiles, SESSION, setText, snapshot, START } from './helpers.ts'
 
 const textAt = (events: Awaited<ReturnType<typeof readAll>>) => {
@@ -386,6 +387,38 @@ describe('insights', () => {
     ])
     // The error came last, but it matters most.
     expect(store.summary(SESSION)!.problem).toMatchObject({ kind: 'error', label: 'Cannot pay' })
+  })
+})
+
+describe('problems', () => {
+  test('lists each failure once, with everyone who ran into it', async () => {
+    const { pipeline, store } = openBackend(await createFolder())
+    await pipeline.recover()
+    const request = (url: string, status = 500): EventData => ({ type: 'request', method: 'GET', url: `https://shop.test${url}`, status, duration: 5 })
+    const error = (message: string): EventData => ({ type: 'error', message })
+    const visits: [string, EventData[]][] = [
+      ['visitor-one', [error('Item 12 is gone'), error('Item 12 is gone')]],
+      ['visitor-two', [error('Item 7 is gone'), request('/v2/orders/81?page=1')]],
+      ['visitor-three', [request('/v2/orders/9'), { type: 'console', level: 'error', text: 'Order failed' }]],
+      ['visitor-four', [request('/v1/orders/9'), request('/v2/orders/9', 404)]],
+      ['visitor-five', [error('Item 3 is gone')]],
+    ]
+    for (const [index, [id, events]] of visits.entries()) {
+      const apart = events.map((event, position) => at(index * 100 + 10 + position * (event.type === 'console' ? 1 : 10), event))
+      await pipeline.receive(batch(1, [at(index * 100, snapshot('a')), ...apart], id), 'test')
+    }
+    await pipeline.save()
+
+    const found = groupProblems(store.problems(100)).map(({ label, occurrences }) => [
+      label,
+      occurrences.map(({ sessionId, at, startedAt }) => `${sessionId} ${(at - startedAt) / 1000}`),
+    ])
+    expect(found).toEqual([
+      ['Item 3 is gone', ['visitor-five 10', 'visitor-two 10', 'visitor-one 10']],
+      ['GET /v2/orders/9 500', ['visitor-three 10', 'visitor-two 20']],
+      ['GET /v2/orders/9 404', ['visitor-four 20']],
+      ['GET /v1/orders/9 500', ['visitor-four 10']],
+    ])
   })
 })
 

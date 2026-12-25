@@ -1,6 +1,6 @@
 import { VirtualPage } from '../engine/page.ts'
 import type { BlockInfo, Period } from '../shared/protocol.ts'
-import type { RecordedEvent } from '../shared/types.ts'
+import type { RecordedEvent, SnapshotEvent } from '../shared/types.ts'
 import { PointerTrack } from './pointer-track.ts'
 import { Stage } from './stage.ts'
 
@@ -165,6 +165,15 @@ export class Player {
     return true
   }
 
+  /** The page as it was at some other time, without going there. */
+  async snapshotAt(time: number): Promise<SnapshotEvent | null> {
+    const { blocks } = this.recording
+    const start = this.startFor(time)
+    const needed = blocks.slice(start).filter(({ kind, from }, index) => from <= time && (kind === 'events' || index === 0))
+    const events = await Promise.all(needed.map(({ ordinal }) => this.load(ordinal)))
+    return pageAt(events.flat(), time).snapshot
+  }
+
   /** Continues with events as they happen. */
   follow(events: RecordedEvent[]): void {
     if (events.length === 0) return
@@ -247,18 +256,9 @@ export class Player {
 
   /** Applies what is due without rendering any of it, and then shows the result. */
   private rebuild(): void {
-    const page = new VirtualPage()
-    let count = 0
-    for (const event of this.queue) {
-      // A recording starts a little before its first snapshot. Rather show that one early than nothing at all.
-      if (event.timestamp > this.position && page.document) break
-      page.apply(event)
-      count++
-    }
+    const { snapshot, count } = pageAt(this.queue, this.position)
     this.queue.splice(0, count)
-    const snapshot = page.snapshot()
-    if (!snapshot) return
-    this.stage.show({ type: 'snapshot', ...snapshot, timestamp: this.position })
+    if (snapshot) this.stage.show(snapshot)
   }
 
   /** Loads the next blocks before they are needed. */
@@ -307,4 +307,18 @@ export class Player {
     this.current = { ...this.current, ...change }
     for (const listener of this.listeners) listener()
   }
+}
+
+/** Applies the events up to a given time, and says how many those were. */
+function pageAt(events: RecordedEvent[], time: number): { snapshot: SnapshotEvent | null; count: number } {
+  const page = new VirtualPage()
+  let count = 0
+  for (const event of events) {
+    // A recording starts a little before its first snapshot. Rather show that one early than nothing at all.
+    if (event.timestamp > time && page.document) break
+    page.apply(event)
+    count++
+  }
+  const snapshot = page.snapshot()
+  return { snapshot: snapshot && { type: 'snapshot', ...snapshot, timestamp: time }, count }
 }

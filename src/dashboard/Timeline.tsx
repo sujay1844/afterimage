@@ -1,12 +1,12 @@
-import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { Player } from '../player/player.ts'
 import type { Marker, SessionDetail } from '../shared/protocol.ts'
 import { formatDuration } from './format.ts'
 import { Icon } from './icons.tsx'
+import { Preview } from './Preview.tsx'
+import { LEAD_IN } from './router.tsx'
 
 const STEP = 5000
-/** How long before a problem to start playing, so that you see what led to it. */
-export const LEAD_IN = 1500
 /** Markers closer together than this many pixels are shown as one. */
 const CLUSTER_DISTANCE = 26
 /** Worst first. */
@@ -25,7 +25,7 @@ export function Timeline({ player, session }: { player: Player; session: Session
   const duration = Math.max(endedAt - startedAt, 1)
   const track = useRef<HTMLDivElement>(null)
   const playhead = useRef<HTMLDivElement>(null)
-  const [preview, setPreview] = useState<number | null>(null)
+  const [preview, setPreview] = useState<{ time: number; hasPicture: boolean } | null>(null)
   const [width, setWidth] = useState(1000)
   const clusters = useMemo(() => cluster(markers, startedAt, (duration * CLUSTER_DISTANCE) / width), [session, width])
   const share = (time: number) => (time - startedAt) / duration
@@ -55,12 +55,16 @@ export function Timeline({ player, session }: { player: Player; session: Session
   }
   const onPointerMove = (event: PointerEvent) => {
     const time = timeAt(event)
-    setPreview(time)
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) void player.seek(time)
+    const isDragging = event.currentTarget.hasPointerCapture(event.pointerId)
+    // While dragging, the player itself shows the page.
+    setPreview({ time, hasPicture: event.pointerType === 'mouse' && !isDragging })
+    if (isDragging) void player.seek(time)
   }
   const onPointerDown = (event: PointerEvent) => {
+    const time = timeAt(event)
     event.currentTarget.setPointerCapture(event.pointerId)
-    void player.seek(timeAt(event))
+    setPreview({ time, hasPicture: false })
+    void player.seek(time)
   }
   const onKeyDown = (event: KeyboardEvent) => {
     const targets: Record<string, number> = {
@@ -124,8 +128,9 @@ export function Timeline({ player, session }: { player: Player; session: Session
         </div>
         <div ref={playhead} className="playhead" />
         {preview !== null && (
-          <div className="preview" style={{ left: `${share(preview) * 100}%` }}>
-            {formatDuration(preview - startedAt)}
+          <div className="preview" style={{ '--at': `${share(preview.time) * 100}%`, '--shape': session.width / session.height } as CSSProperties}>
+            {preview.hasPicture && <Preview player={player} time={preview.time} />}
+            <span>{formatDuration(preview.time - startedAt)}</span>
           </div>
         )}
       </div>

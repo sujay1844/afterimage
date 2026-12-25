@@ -75,6 +75,7 @@ Most of what is interesting here comes from that one class:
 - **Checkpoints.** The server follows each session with a `VirtualPage`. Every 30 seconds, or every 512 KB, it writes the whole page down, unless too little has changed to be worth it. rrweb can do this too, but in the visitor's browser and over their connection. Here the visitor pays nothing.
 - **Search.** `src/engine/text.ts` notes when each piece of text appeared and disappeared. SQLite's full-text index does the rest. That is how "payment failed" leads you to the second it was on the page.
 - **Frustration.** `src/engine/insights.ts` knows if a click hit a button and if anything happened within 1.5 seconds. Three quick clicks in one spot count as rage.
+- **Problems.** `src/server/problems.ts` puts the same failure of different visitors together, ignoring the ids and numbers in its text. A failure within two seconds of a worse one counts as its symptom, so an error is not listed a second time as a click that did nothing.
 - **Tests.** `src/engine/locator.ts` works out what a screen reader would call the element, and checks that nothing else on the page has that name. Playwright has its own idea of names, so 26 awkward cases are tested against Playwright itself.
 
 It is only useful if it always agrees with a real browser. So the tests edit pages at random, replay the events in both, and compare every node.
@@ -84,6 +85,8 @@ It is only useful if it always agrees with a real browser. So the tests edit pag
 `src/player/player.ts`, `src/player/stage.ts`
 
 To show minute nine, the player finds the last checkpoint before it, downloads that and the few blocks after it, and applies those events to a `VirtualPage`. Only the result goes into the DOM. It builds the page in a hidden frame and swaps the frames once it is ready, so you see no flicker.
+
+The picture above the timeline works the same way. It is a second, smaller stage, and it shares its downloads with the player. While you move the mouse it draws one picture at a time and skips the moments you passed in between.
 
 The mouse needs a trick. Positions are sampled every 50 ms but sent every 500 ms, so the player reads half a second ahead to know where the cursor is now.
 

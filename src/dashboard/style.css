@@ -269,17 +269,26 @@ time,
   max-width: 100%;
   color: var(--bad);
 }
-.row .problem.rage,
-.row .problem.dead {
+.results .problem {
+  color: var(--bad);
+}
+.problem:is(.rage, .dead) {
   color: var(--warn);
 }
 .problem svg {
   margin-top: 3px;
 }
+.results .problem {
+  display: grid;
+  grid-template-columns: 18px auto 1fr;
+}
+.results .problem strong {
+  overflow-wrap: anywhere;
+}
 .problem span {
   grid-column: 2;
 }
-.problem:hover strong {
+.row .problem:hover strong {
   text-decoration: underline;
 }
 .live {
@@ -314,11 +323,18 @@ time,
   margin-bottom: 6px;
   font-size: 16px;
 }
-.results h2 span,
-.more {
+.results h2 span {
   color: var(--ink-soft);
   font-size: 13px;
   font-weight: 400;
+}
+.more {
+  padding: 7px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 550;
 }
 .hit {
   display: grid;
@@ -603,16 +619,35 @@ mark {
 }
 .preview {
   position: absolute;
-  top: calc(100% + 4px);
-  z-index: 1;
+  bottom: calc(100% + 6px);
+  inset-inline: 0;
+  z-index: 3;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  pointer-events: none;
+}
+.preview > * {
+  position: relative;
+  left: var(--at);
+  translate: -50%;
+}
+.preview .picture {
+  left: clamp(132px, var(--at), 100% - 132px);
+  width: 264px;
+  aspect-ratio: max(var(--shape), 1.1);
+  border-radius: 8px;
+  outline: 1px solid var(--line);
+  background: var(--sunken);
+  box-shadow: 0 8px 28px #0004;
+}
+.preview span {
   padding: 1px 6px;
   border-radius: 5px;
   background: var(--ink);
   color: var(--surface);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  pointer-events: none;
-  translate: -50%;
 }
 
 .panel {

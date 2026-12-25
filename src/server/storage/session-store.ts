@@ -3,6 +3,7 @@ import { zstdCompressSync, zstdDecompressSync } from 'node:zlib'
 import type { TextMoment } from '../../engine/text.ts'
 import type { BlockInfo, Marker, SearchHit, SessionSummary } from '../../shared/protocol.ts'
 import type { RecordedEvent } from '../../shared/types.ts'
+import type { Occurrence } from '../problems.ts'
 import type { Database } from './database.ts'
 import type { ObjectStore } from './object-store.ts'
 import { createKey, decrypt, encrypt } from './vault.ts'
@@ -46,10 +47,13 @@ const SAVE_SESSION = `
   ON CONFLICT (id) DO UPDATE SET ${FIELDS.map(([, column]) => `${column} = excluded.${column}`).join(', ')}`
 const SESSION_NUMBER = '(SELECT number FROM sessions WHERE id = :id)'
 const STORED_BYTES = '(SELECT coalesce(sum(length), 0) FROM blocks WHERE session_id = sessions.id) AS storedBytes'
+/** Smaller is worse. */
+const severityOf = (table: string) =>
+  `CASE ${table}.kind WHEN 'error' THEN 1 WHEN 'request' THEN 2 WHEN 'console' THEN 3 WHEN 'rage' THEN 4 WHEN 'dead' THEN 5 ELSE 6 END`
 const PROBLEM = `(
   SELECT json_object('at', at, 'kind', kind, 'label', label) FROM markers
   WHERE session_id = sessions.id AND kind != 'navigate'
-  ORDER BY CASE kind WHEN 'error' THEN 1 WHEN 'request' THEN 2 WHEN 'console' THEN 3 WHEN 'rage' THEN 4 ELSE 5 END, at
+  ORDER BY ${severityOf('markers')}, at
   LIMIT 1
 ) AS problem`
 const SUMMARY_COLUMNS = `${SESSION_COLUMNS}, ${STORED_BYTES}, ${PROBLEM}`
@@ -57,12 +61,8 @@ const BLOCK_COLUMNS = 'ordinal, kind, object, offset, length, from_time AS "from
 
 const MAX_CACHED_TEXTS = 50_000
 
-export const FILTERS = {
-  all: 'TRUE',
-  problems: "EXISTS (SELECT 1 FROM markers WHERE session_id = sessions.id AND kind != 'navigate')",
-}
-
-export type ListOptions = { filter: keyof typeof FILTERS; before: number; limit: number }
+/** A failure this close to a worse one is a symptom of it, like the clicks of someone who gets no answer. */
+const SYMPTOM_WINDOW = 2000
 
 export class SessionStore {
   private readonly database: Database
@@ -144,13 +144,30 @@ export class SessionStore {
     return row && toSummary(row)
   }
 
-  list({ filter, before, limit }: ListOptions): Omit<SessionSummary, 'isLive'>[] {
+  list({ before, limit }: { before: number; limit: number }): Omit<SessionSummary, 'isLive'>[] {
     const rows = this.database.all<SummaryRow>(
       `SELECT ${SUMMARY_COLUMNS} FROM sessions
-       WHERE started_at < :before AND ${FILTERS[filter]} ORDER BY started_at DESC LIMIT :limit`,
+       WHERE started_at < :before ORDER BY started_at DESC LIMIT :limit`,
       { before, limit },
     )
     return rows.map(toSummary)
+  }
+
+  /** What went wrong in the latest sessions, without mere symptoms. */
+  problems(sessionLimit: number): Occurrence[] {
+    return this.database.all(
+      `WITH latest AS (SELECT id, user, started_at, title FROM sessions ORDER BY started_at DESC LIMIT :sessionLimit)
+       SELECT latest.id AS sessionId, user, started_at AS startedAt, title, min(at) AS at, kind, label
+       FROM latest JOIN markers ON session_id = latest.id
+       WHERE kind != 'navigate' AND NOT EXISTS (
+         SELECT 1 FROM markers AS other
+         WHERE other.session_id = markers.session_id
+           AND other.at BETWEEN markers.at - :window AND markers.at + :window
+           AND ${severityOf('other')} < ${severityOf('markers')}
+       )
+       GROUP BY latest.id, kind, label`,
+      { sessionLimit, window: SYMPTOM_WINDOW },
+    )
   }
 
   /** Counts user events in equal slices of the session. */

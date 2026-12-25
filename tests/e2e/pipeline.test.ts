@@ -166,6 +166,36 @@ test('shows a visit while it happens', async () => {
   expect(Date.now() - start).toBeLessThan(2000)
 })
 
+test('lists a problem once for everyone who had it, and previews other moments of a session', async () => {
+  const visitors = await Promise.all([visit(), visit()])
+  const ids = await Promise.all(visitors.map(sessionOf))
+  for (const page of visitors) {
+    await add(page)
+    await page.waitForTimeout(600)
+    await page.getByRole('button', { name: 'Pay now' }).click()
+  }
+  for (const id of ids) await expect.poll(() => backend.store.summary(id)?.problem?.kind, { timeout: 8000 }).toBe('error')
+  await Promise.all(visitors.map(closeLikeAUser))
+
+  const dashboard = await visit('/')
+  await dashboard.getByRole('link', { name: 'Problems' }).click()
+  await dashboard.getByRole('heading', { name: /No payment provider.*2 visitors/ }).waitFor()
+  expect(await dashboard.locator('.hit').count()).toBe(new Set(ids).size)
+  await dashboard.locator('.hit').first().click()
+  await dashboard.getByRole('button', { name: 'Pause' }).click()
+
+  const box = (await dashboard.getByRole('slider').boundingBox())!
+  const picture = dashboard.locator('.picture').frameLocator('iframe').last()
+  await dashboard.mouse.move(box.x + box.width - 2, box.y + 5)
+  await picture.getByText('Teapot number 1').waitFor()
+  await dashboard.mouse.move(box.x + 1, box.y + 5)
+  await picture.getByText('Teapot number 1').waitFor({ state: 'detached' })
+  await dashboard.mouse.move(box.x, 5)
+  expect(await dashboard.locator('.picture').count()).toBe(0)
+  await dashboard.getByRole('link', { name: 'Back' }).click()
+  await dashboard.getByRole('heading', { name: 'Problems' }).waitFor()
+})
+
 test('exports a test that fails while the bug is there, and passes once it is fixed', async () => {
   const page = await visit()
   const id = await sessionOf(page)

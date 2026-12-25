@@ -83,10 +83,9 @@ describe('dashboard API', () => {
       const block = await fetch(`${base}/api/sessions/${SESSION}/blocks/0`, { headers: { 'Accept-Encoding': encoding } })
       expect(await block.json()).toHaveLength(2)
     }
-    expect(await (await fetch(`${base}/api/sessions?filter=problems`)).json()).toEqual([])
     await send(batch(3, [at(2, { type: 'request', method: 'POST', url: 'https://shop.test/pay', status: 500, duration: 9 })]))
     await fetch(`${base}/api/sessions/${SESSION}`)
-    expect(await (await fetch(`${base}/api/sessions?filter=problems`)).json()).toMatchObject([
+    expect(await (await fetch(`${base}/api/sessions`)).json()).toMatchObject([
       { id: SESSION, problem: { kind: 'request', label: 'POST /pay 500' } },
     ])
     expect(await (await fetch(`${base}/api/search?q=hello`)).json()).toMatchObject([

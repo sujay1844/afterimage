@@ -128,10 +128,17 @@ const visits: ((visitor: Visitor) => Promise<void>)[] = [
     await visitor.scroll(600)
     await visitor.pause(1500)
   },
+  async (visitor) => {
+    await visitor.buy('Pocket Sled')
+    await visitor.click('checkbox', 'Gift wrap')
+    await visitor.checkOut('Lena Brandt', 'lena@example.com', 'Express')
+    await visitor.scroll(-300)
+    await visitor.pause(1500)
+  },
 ]
 
 const browser = await chromium.launch({ channel: 'chrome' })
-const sizes = [[1280, 800], [1440, 900], [1180, 760], [1366, 768], [820, 1100]] as const
+const sizes = [[1280, 800], [1440, 900], [1180, 760], [1366, 768], [820, 1100], [1512, 860]] as const
 
 async function send(index: number) {
   const [width, height] = sizes[index]!

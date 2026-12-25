@@ -16,7 +16,7 @@ pnpm install
 pnpm start
 ```
 
-In a second terminal, send five simulated customers through the demo shop:
+In a second terminal, send six simulated customers through the demo shop:
 
 ```bash
 pnpm visitors
@@ -31,7 +31,8 @@ The shop has [three bugs on purpose](src/shop/bugs.ts). Add `?fixed` to its addr
 - **Replays pages, not videos.** Shadow DOM, iframes, constructed stylesheets, dialogs, hover and focus included.
 - **Searches what was on the page.** Look for "payment failed" and jump to the second someone saw it.
 - **Turns a visit into a Playwright test.** It repeats what the visitor did up to the first error. It fails while the bug is there and passes once it is fixed.
-- **Points at trouble.** The list names the worst thing that went wrong in each session, and links to that moment. The timeline marks errors, failed requests, rage clicks and clicks that did nothing.
+- **Points at trouble.** The Problems page lists each failure once, with everyone who ran into it and a link to the moment it happened to them. It covers errors, failed requests, rage clicks and clicks that did nothing.
+- **Previews any moment.** Move the mouse along the timeline to see the page as it was then.
 - **Shows visits live,** about a second behind.
 - **Masks what people type** before it leaves their browser.
 - **Forgets for good.** Every session has its own encryption key, and deleting the session destroys the key. Backups you made of the database still have it.

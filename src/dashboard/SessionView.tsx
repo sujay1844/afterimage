@@ -14,7 +14,7 @@ import { Timeline } from './Timeline.tsx'
 const SPEEDS = [1, 2, 4, 8]
 const SKIP = 5000
 
-export function SessionView({ id }: { id: string }) {
+export function SessionView({ id, back }: { id: string; back: string }) {
   const [isLive, setIsLive] = useState(false)
   const { data: session, error } = useLoaded(`${id} ${isLive}`, (signal) => api.session(id, signal))
   useEffect(() => {
@@ -24,7 +24,7 @@ export function SessionView({ id }: { id: string }) {
   return (
     <div className="session">
       <header className="session-head">
-        <Link href="/" className="button quiet" aria-label="All sessions" title="All sessions">
+        <Link href={back} className="button quiet" aria-label="Back" title="Back">
           <Icon name="back" />
         </Link>
         {session && (

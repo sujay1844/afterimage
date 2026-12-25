@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Step } from '../engine/steps.ts'
-import type { SearchResult, SessionDetail, SessionSummary } from '../shared/protocol.ts'
+import type { Problem, SearchResult, SessionDetail, SessionSummary } from '../shared/protocol.ts'
 import type { RecordedEvent } from '../shared/types.ts'
-
-export type Filter = 'all' | 'problems'
 
 async function get(path: string, signal?: AbortSignal): Promise<Response> {
   const response = await fetch(path, { signal })
@@ -15,7 +13,8 @@ async function get(path: string, signal?: AbortSignal): Promise<Response> {
 const getJson = async <T>(path: string, signal?: AbortSignal) => (await get(path, signal)).json() as Promise<T>
 
 export const api = {
-  sessions: (filter: Filter, signal?: AbortSignal) => getJson<SessionSummary[]>(`/api/sessions?filter=${filter}`, signal),
+  sessions: (signal?: AbortSignal) => getJson<SessionSummary[]>('/api/sessions', signal),
+  problems: (signal?: AbortSignal) => getJson<Problem[]>('/api/problems', signal),
   session: (id: string, signal?: AbortSignal) => getJson<SessionDetail>(`/api/sessions/${id}`, signal),
   steps: (id: string, signal?: AbortSignal) => getJson<Step[]>(`/api/sessions/${id}/steps`, signal),
   block: (id: string, ordinal: number) => getJson<RecordedEvent[]>(`/api/sessions/${id}/blocks/${ordinal}`),

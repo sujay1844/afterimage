@@ -1,9 +1,8 @@
 import type { ReactNode } from 'react'
 import { api, useLoaded } from './api.ts'
-import { formatAgo, formatDuration, formatSeconds, plural, userName } from './format.ts'
+import { formatAgo, formatSeconds, plural, userName } from './format.ts'
+import { HitList } from './HitList.tsx'
 import { Link } from './router.tsx'
-
-const HITS_SHOWN = 6
 
 export function SearchResults({ query: latest }: { query: string }) {
   // While the next search is running, the results still belong to the one before.
@@ -32,18 +31,15 @@ export function SearchResults({ query: latest }: { query: string }) {
               <Link href={`/sessions/${session.id}`}>{userName(session)}</Link>
               <span>{formatAgo(session.startedAt)}</span>
             </h2>
-            <ul>
-              {hits.slice(0, HITS_SHOWN).map(({ nodeId, text, from, to }) => (
-                <li key={`${nodeId}-${from}`}>
-                  <Link href={`/sessions/${session.id}?t=${from - session.startedAt}&node=${nodeId}`} className="hit">
-                    <time>{formatDuration(from - session.startedAt)}</time>
-                    <span>{highlight(text, query)}</span>
-                    <small>{to >= session.endedAt ? 'until the end' : `for ${formatSeconds(to - from)}`}</small>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            {hits.length > HITS_SHOWN && <p className="more">and {hits.length - HITS_SHOWN} more</p>}
+            <HitList
+              hits={hits.map(({ nodeId, text, from, to }) => ({
+                key: `${nodeId}-${from}`,
+                href: `/sessions/${session.id}?t=${from - session.startedAt}&node=${nodeId}`,
+                time: from - session.startedAt,
+                text: highlight(text, query),
+                note: to >= session.endedAt ? 'until the end' : `for ${formatSeconds(to - from)}`,
+              }))}
+            />
           </li>
         ))}
       </ul>

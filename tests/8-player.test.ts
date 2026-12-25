@@ -92,6 +92,24 @@ describe('seeking', () => {
     }
   })
 
+  test('can look at another moment without going there', async () => {
+    const events = await recordRandomEdits(4)
+    const { recording, loaded } = toRecording(events, 3)
+    const player = openPlayer(recording)
+    await player.seek(START + 700)
+    const downloads = loaded.length
+    for (const time of [START + 3000, START + 200, recording.to]) {
+      const target = openPage()
+      applyEvent((await player.snapshotAt(time))!, new PageBuilder(target, new Mirror()))
+      expect(outline(target)).toEqual(expectedAt(events, time))
+    }
+    expect(player.time).toBe(START + 700)
+    expect(shown(player)).toEqual(expectedAt(events, START + 700))
+    // What has been downloaded for one is there for the other.
+    expect(new Set(loaded).size).toBe(loaded.length)
+    expect(loaded.length).toBeGreaterThan(downloads)
+  })
+
   test('loads one checkpoint and what follows it, however late in the session', async () => {
     const events = await recordRandomEdits(1)
     const { recording, loaded } = toRecording(events, 2)

@@ -10,13 +10,16 @@ import type { IngestReply, LiveMessage, Period, SearchResult, SessionDetail, Ses
 import { ACTIVITY_BUCKET, type Watcher } from './ingest/session.ts'
 import type { Pipeline } from './ingest/pipeline.ts'
 import { isBatch } from './ingest/validate.ts'
-import { FILTERS, type SessionStore } from './storage/session-store.ts'
+import { groupProblems } from './problems.ts'
+import type { SessionStore } from './storage/session-store.ts'
 
 const MAX_BODY = 10 * 1024 * 1024
 const MAX_DECODED_BODY = 32 * 1024 * 1024
 const ACTIVITY_SLICES = 120
 const MIN_IDLE = 5000
 const MAX_HITS = 200
+/** Problems are looked for in this many sessions. */
+const MAX_PROBLEM_SESSIONS = 1000
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -81,6 +84,7 @@ export function createHttpServer(options: ServerOptions): Server {
     ['GET', new URLPattern({ pathname: '/api/sessions/:id/steps' }), getSteps],
     ['GET', new URLPattern({ pathname: '/api/sessions/:id/test' }), getTest],
     ['GET', new URLPattern({ pathname: '/api/search' }), search],
+    ['GET', new URLPattern({ pathname: '/api/problems' }), listProblems],
     ...(options.routes ?? []).map(([method, pathname, handler]) => [method, new URLPattern({ pathname }), handler] as const),
   ]
 
@@ -135,11 +139,13 @@ export function createHttpServer(options: ServerOptions): Server {
   }
 
   async function listSessions(_request: IncomingMessage, response: ServerResponse, _params: Params, { searchParams }: URL) {
-    const filter = searchParams.get('filter') ?? 'all'
-    if (!Object.hasOwn(FILTERS, filter)) throw new HttpError(400, 'Unknown filter')
     const before = Number(searchParams.get('before')) || Number.MAX_SAFE_INTEGER
-    const sessions = store.list({ filter: filter as keyof typeof FILTERS, before, limit: 100 })
+    const sessions = store.list({ before, limit: 100 })
     sendJson(response, await Promise.all(sessions.map(withStatus)))
+  }
+
+  function listProblems(_request: IncomingMessage, response: ServerResponse) {
+    sendJson(response, groupProblems(store.problems(MAX_PROBLEM_SESSIONS)))
   }
 
   async function getSession(_request: IncomingMessage, response: ServerResponse, { id = '' }: Params) {

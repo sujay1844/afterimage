@@ -1,5 +1,6 @@
-import { type FormEvent, useEffect } from 'react'
+import { type FormEvent, useEffect, useRef } from 'react'
 import { Icon } from './icons.tsx'
+import { ProblemList } from './ProblemList.tsx'
 import { Link, navigate, useUrl } from './router.tsx'
 import { SearchResults } from './SearchResults.tsx'
 import { SessionList } from './SessionList.tsx'
@@ -9,11 +10,14 @@ export function App() {
   const url = useUrl()
   const sessionId = /^\/sessions\/([\w-]+)$/.exec(url.pathname)?.[1]
   const query = url.searchParams.get('q') ?? ''
+  /** The list that the current session was opened from. */
+  const list = useRef('/')
+  if (!sessionId) list.current = url.pathname + url.search
   useEffect(() => {
     if (!sessionId) document.title = query ? `${query} · Afterimage` : 'Afterimage'
   }, [sessionId, query])
 
-  if (sessionId) return <SessionView key={sessionId} id={sessionId} />
+  if (sessionId) return <SessionView key={sessionId} id={sessionId} back={list.current} />
   return (
     <div className="browse">
       <header className="masthead">
@@ -23,8 +27,27 @@ export function App() {
         </Link>
         <SearchBox key={query} query={query} />
       </header>
-      <main>{query ? <SearchResults query={query} /> : <SessionList />}</main>
+      <main>{query ? <SearchResults query={query} /> : <Home showsProblems={url.pathname === '/problems'} />}</main>
     </div>
+  )
+}
+
+function Home({ showsProblems }: { showsProblems: boolean }) {
+  return (
+    <>
+      <div className="list-head">
+        <h1>{showsProblems ? 'Problems' : 'Sessions'}</h1>
+        <nav className="tabs" aria-label="View">
+          <Link href="/" aria-current={showsProblems ? undefined : 'page'}>
+            Sessions
+          </Link>
+          <Link href="/problems" aria-current={showsProblems ? 'page' : undefined}>
+            Problems
+          </Link>
+        </nav>
+      </div>
+      {showsProblems ? <ProblemList /> : <SessionList />}
+    </>
   )
 }
 
