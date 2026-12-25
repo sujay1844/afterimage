@@ -2,9 +2,9 @@
 
 Session replay, written from scratch to find out how tools like PostHog and rrweb work. It records what happens on a web page, plays it back, and lets you search what every visitor saw.
 
-![A session in the player, with its timeline and the story of what the visitor did](docs/session.webp)
+https://github.com/user-attachments/assets/c43f0af4-ec38-405d-bb21-ba1df41bac9f
 
-[Watch the one-minute demo](docs/demo.mp4). It follows a broken checkout from the customer's screen to a test that catches the bug.
+The video follows a broken checkout from the customer's screen to a test that catches the bug.
 
 ## Try it
 
@@ -29,6 +29,8 @@ Then open [localhost:4600](http://localhost:4600). Better still, visit [the shop
 The shop has [three bugs on purpose](src/shop/bugs.ts). Add `?fixed` to its address to turn them off.
 
 ## What it does
+
+![A session in the player, with its timeline and the story of what the visitor did](docs/session.webp)
 
 - **Replays pages, not videos.** Shadow DOM, iframes, constructed stylesheets, dialogs, hover and focus included.
 - **Searches what was on the page.** Look for "payment failed" and jump to the second someone saw it.
