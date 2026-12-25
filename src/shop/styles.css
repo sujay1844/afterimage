@@ -295,6 +295,12 @@ input[type='checkbox'], input[type='radio'] { width: 22px; height: 22px; margin:
 @media (max-width: 1080px) {
   .cards { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .wind-section { grid-template-columns: minmax(0, 1fr) }
+  .lines li { grid-template-columns: 84px minmax(0, 1fr) auto; gap: 8px 16px }
+  .lines .picture { grid-row: 1 / span 2; align-self: start }
+  .lines .line-text { grid-column: 2 / -1 }
+  .lines quantity-picker { grid-row: 2; grid-column: 2; justify-self: start }
+  .lines strong { grid-row: 2; grid-column: 3 }
+  .lines .text-button { grid-row: 3; grid-column: 2 }
 }
 
 @media (max-width: 820px) {
@@ -312,12 +318,6 @@ input[type='checkbox'], input[type='radio'] { width: 22px; height: 22px; margin:
   .card { grid-template-columns: 1fr; gap: 2px }
   .card h3 { font-size: 17px }
   .card p { font-size: 15px }
-  .lines li { grid-template-columns: 84px minmax(0, 1fr) auto; gap: 8px 16px }
-  .lines .picture { grid-row: 1 / span 2; align-self: start }
-  .lines .line-text { grid-column: 2 / -1 }
-  .lines quantity-picker { grid-row: 2; grid-column: 2; justify-self: start }
-  .lines strong { grid-row: 2; grid-column: 3 }
-  .lines .text-button { grid-row: 3; grid-column: 2 }
   .summary { margin-inline: calc(-1 * var(--edge)); padding: 28px var(--edge) }
 }
 
