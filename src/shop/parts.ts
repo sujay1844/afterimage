@@ -1,20 +1,20 @@
 import { drawProduct } from './art.ts'
 import { type Cart, type Delivery, DELIVERIES, formatPrice, type Line, totalsOf } from './cart.ts'
 import { html, type Markup } from './html.ts'
-import { findColour, findProduct, type Product } from './products.ts'
+import { findOption, findProduct, type Product } from './products.ts'
 
-export const FORCES = [1, 2, 3, 4, 5, 6, 7]
+export const HOURS = ['6 am', '8 am', '11 am', '1 pm', '4 pm', '7 pm', '11 pm']
 
-export function drawLine({ productId, colour }: Line): Markup {
-  return drawProduct(findProduct(productId)!, findColour(productId, colour)!.shades)
+export function drawLine({ productId, option }: Line): Markup {
+  return drawProduct(findProduct(productId)!, findOption(productId, option)!.shades)
 }
 
-export function windScale({ wind }: Product): Markup {
-  if (!wind) return html`<span class="wind">Fits every kite</span>`
-  const [from, to] = wind
-  return html`<span class="wind">
-    Wind ${from} to ${to}
-    <span class="wind-scale" aria-hidden="true">${FORCES.map((force) => html`<i class="${force >= from && force <= to && 'on'}"></i>`)}</span>
+export function dayScale({ hours }: Product): Markup {
+  if (!hours) return html`<span class="hours">Good at any hour</span>`
+  const [from, to] = hours
+  return html`<span class="hours">
+    ${HOURS[from - 1]} to ${HOURS[to - 1]}
+    <span class="day-scale" aria-hidden="true">${HOURS.map((_, index) => html`<i class="${index + 1 >= from && index + 1 <= to && 'on'}"></i>`)}</span>
   </span>`
 }
 

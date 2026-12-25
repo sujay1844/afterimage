@@ -12,7 +12,7 @@ export function onApplyDiscount(cartPage: HTMLElement, apply: () => void): void 
   })
 }
 
-/** Bug 2, on purpose: the price list has no gift wrap for express parcels, so looking it up returns undefined. */
+/** Bug 2, on purpose: the price list has no gift wrap for express orders, so looking it up returns undefined. */
 const wrapPrices: Record<string, number> = {
   standard: WRAP_PRICE,
   collect: WRAP_PRICE,

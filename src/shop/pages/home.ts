@@ -2,18 +2,18 @@ import { drawHero, drawProduct } from '../art.ts'
 import { formatPrice } from '../cart.ts'
 import { createPage, find, html, type Markup } from '../html.ts'
 import type { Page } from '../main.ts'
-import { FORCES, windScale } from '../parts.ts'
+import { dayScale, HOURS } from '../parts.ts'
 import { CATEGORIES, type Product, PRODUCTS } from '../products.ts'
 import { linkTo } from '../router.ts'
 
 const SIGNS = [
-  'Smoke drifts',
-  'Leaves rustle',
-  'Flags lift',
-  'Paper takes off',
-  'Small trees sway',
-  'Umbrellas give up',
-  'Stay for the soup',
+  'Milk has come',
+  'Stuck at Silk Board',
+  'Stand-up ran long',
+  'After meals',
+  'It is raining',
+  'Deploying',
+  'Production is down',
 ]
 
 export function homePage(): Page {
@@ -21,9 +21,9 @@ export function homePage(): Page {
     'home',
     html`<section class="hero" aria-labelledby="hero-title">
         <div class="hero-text">
-          <h1 id="hero-title" tabindex="-1">Kites for the wind you actually have</h1>
-          <p>We cut and sew them in a shed by the estuary. Every kite says which wind it likes, so you can stop guessing.</p>
-          <button type="button" class="button" data-action="show-kites">See the kites</button>
+          <h1 id="hero-title" tabindex="-1">Coffee for the day you are having</h1>
+          <p>We roast and grind it in Malleshwaram every morning. Every powder says which part of the day it suits, so you can stop guessing.</p>
+          <button type="button" class="button" data-action="show-shelf">See the coffee</button>
         </div>
         ${drawHero()}
       </section>
@@ -38,12 +38,12 @@ export function homePage(): Page {
         </header>
         <ul class="cards">${PRODUCTS.map(card)}</ul>
       </section>
-      <section class="wind-section" aria-labelledby="wind-title">
+      <section class="day-section" aria-labelledby="day-title">
         <div>
-          <h2 id="wind-title">What flies when</h2>
-          <p>Look out of the window, find the column, pick a kite. Forces are on the Beaufort scale.</p>
+          <h2 id="day-title">What to brew when</h2>
+          <p>Look at the clock, find the column, pick a powder. Exceptions are made for on-call.</p>
         </div>
-        ${windTable()}
+        ${dayTable()}
       </section>`,
   )
   const showCategory = (category: string) => {
@@ -59,9 +59,9 @@ export function homePage(): Page {
   element.addEventListener('click', ({ target }) => {
     const { filter, action } = (target as Element).closest('button')?.dataset ?? {}
     if (filter) showCategory(filter)
-    if (action === 'show-kites') find(element, '.shelf').scrollIntoView()
+    if (action === 'show-shelf') find(element, '.shelf').scrollIntoView()
   })
-  return { title: 'Kites for the wind you have', element }
+  return { title: 'Coffee for the day you are having', element }
 }
 
 function filterButton(category: string, name: string, isPressed = false): Markup {
@@ -70,34 +70,34 @@ function filterButton(category: string, name: string, isPressed = false): Markup
 
 function card(product: Product): Markup {
   return html`<li class="card" data-category="${product.category}">
-    ${drawProduct(product, product.colours[0]!.shades)}
+    ${drawProduct(product, product.options[0]!.shades)}
     <h3><a href="${linkTo('product', product.id)}">${product.name}</a></h3>
     <span class="price">${formatPrice(product.price)}</span>
     <p>${product.summary}</p>
-    ${windScale(product)}
+    ${dayScale(product)}
   </li>`
 }
 
-function windTable(): Markup {
-  return html`<div class="wind-table" role="region" aria-labelledby="wind-title" tabindex="0">
+function dayTable(): Markup {
+  return html`<div class="day-table" role="region" aria-labelledby="day-title" tabindex="0">
     <table>
       <thead>
         <tr>
-          <th scope="col">Kite</th>
-          ${FORCES.map((force) => html`<th scope="col"><b>${force}</b> ${SIGNS[force - 1]}</th>`)}
+          <th scope="col">Powder</th>
+          ${HOURS.map((hour, index) => html`<th scope="col"><b>${hour}</b> ${SIGNS[index]}</th>`)}
         </tr>
       </thead>
-      <tbody>${PRODUCTS.map(windRow)}</tbody>
+      <tbody>${PRODUCTS.map(dayRow)}</tbody>
     </table>
   </div>`
 }
 
-function windRow({ name, wind }: Product): Markup | null {
-  if (!wind) return null
-  const [from, to] = wind
-  const cells = FORCES.map((force) => {
-    const isFlying = force >= from && force <= to
-    return html`<td class="${isFlying && 'flies'} ${force === to && 'last'}">${isFlying && html`<span class="unseen">Flies</span>`}</td>`
+function dayRow({ name, hours }: Product): Markup | null {
+  if (!hours) return null
+  const [from, to] = hours
+  const cells = HOURS.map((_, index) => {
+    const isGood = index + 1 >= from && index + 1 <= to
+    return html`<td class="${isGood && 'good'} ${index + 1 === to && 'last'}">${isGood && html`<span class="unseen">Good</span>`}</td>`
   })
   return html`<tr><th scope="row">${name}</th>${cells}</tr>`
 }

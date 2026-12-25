@@ -31,7 +31,7 @@ export function openDrawer(added: Line): void {
             ${drawLine(line)}
             <div>
               <strong>${findProduct(line.productId)!.name}</strong>
-              <span class="muted">${line.colour} ×&nbsp;${line.quantity}</span>
+              <span class="muted">${line.option} ×&nbsp;${line.quantity}</span>
             </div>
             <span class="price">${formatPrice(priceOf(line))}</span>
           </li>`,

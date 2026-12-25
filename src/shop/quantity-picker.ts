@@ -2,12 +2,12 @@ import { MAX_QUANTITY } from './cart.ts'
 
 const sheet = new CSSStyleSheet()
 sheet.replaceSync(`
-  :host { display: inline-grid; grid-template-columns: 44px 40px 44px; align-items: center; border: 2px solid #12263a; background: #fff }
-  button { height: 44px; padding: 0; border: 0; background: none; color: #12263a; font: inherit; font-size: 24px; line-height: 1; cursor: pointer }
-  button:hover:not(:disabled) { background: #ffd95a }
-  button:active:not(:disabled) { background: #ffc928 }
-  button:focus-visible { outline: 3px solid #2148c7; outline-offset: 2px }
-  button:disabled { color: #9fb0b9; cursor: default }
+  :host { display: inline-grid; grid-template-columns: 44px 40px 44px; align-items: center; border: 2px solid #2b1712; background: #fff }
+  button { height: 44px; padding: 0; border: 0; background: none; color: #2b1712; font: inherit; font-size: 24px; line-height: 1; cursor: pointer }
+  button:hover:not(:disabled) { background: #ffc421 }
+  button:active:not(:disabled) { background: #f0b000 }
+  button:focus-visible { outline: 3px solid #0b7a4b; outline-offset: 2px }
+  button:disabled { color: #a99e99; cursor: default }
   output { font-weight: 700; text-align: center; font-variant-numeric: tabular-nums }
 `)
 

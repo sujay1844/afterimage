@@ -70,8 +70,8 @@ class Visitor {
     await this.type('Full name', name)
     await this.type('Email', email)
     await this.click('radio', delivery)
-    await this.page.getByRole('combobox', { name: 'Country', exact: true }).selectOption({ index: 2 })
-    await this.click('button', 'Fill in a test card')
+    await this.page.getByRole('combobox', { name: 'City', exact: true }).selectOption('Bengaluru')
+    await this.click('button', 'Fill in a test UPI ID')
     await this.click('button', 'Pay now')
     await this.pause(1800)
   }
@@ -80,9 +80,9 @@ class Visitor {
 const visits: ((visitor: Visitor) => Promise<void>)[] = [
   async (visitor) => {
     await visitor.scroll(700)
-    await visitor.buy('Fenland Diamond')
+    await visitor.buy('House Blend')
     await visitor.click('checkbox', 'Gift wrap')
-    await visitor.checkOut('Iris Vale', 'iris@example.com', 'Express')
+    await visitor.checkOut('Ananya Rao', 'ananya@example.com', 'Express')
     for (let attempt = 0; attempt < 4; attempt++) {
       await visitor.page.mouse.down()
       await visitor.page.mouse.up()
@@ -91,17 +91,17 @@ const visits: ((visitor: Visitor) => Promise<void>)[] = [
     await visitor.pause(2500)
   },
   async (visitor) => {
-    await visitor.buy('Pocket Sled', 4)
-    await visitor.checkOut('Tomas Reed', 'tomas@example.com', 'Standard')
+    await visitor.buy('Davara Set', 4)
+    await visitor.checkOut('Karthik Shetty', 'karthik@example.com', 'Standard')
     await visitor.pause(1500)
     await visitor.click('button', 'Pay now')
     await visitor.pause(2500)
   },
   async (visitor) => {
     await visitor.scroll(500)
-    await visitor.buy('Fenland Diamond')
-    await visitor.click('button', 'One more Fenland Diamond, Poppy')
-    await visitor.type('Discount code', 'WELCOME10')
+    await visitor.buy('House Blend')
+    await visitor.click('button', 'One more House Blend, 80:20')
+    await visitor.type('Discount code', 'KAAPI10')
     await visitor.click('button', 'Apply')
     for (let attempt = 0; attempt < 5; attempt++) {
       await visitor.page.mouse.down()
@@ -112,26 +112,26 @@ const visits: ((visitor: Visitor) => Promise<void>)[] = [
     await visitor.scroll(-400)
   },
   async (visitor) => {
-    await visitor.click('button', 'Two lines')
+    await visitor.click('button', 'Filters and tumblers')
     await visitor.click('button', 'Everything')
-    await visitor.buy('Fenland Diamond')
-    await visitor.type('Discount code', 'WELCOME10')
+    await visitor.buy('House Blend')
+    await visitor.type('Discount code', 'KAAPI10')
     await visitor.click('button', 'Apply')
-    await visitor.checkOut('Noor Haddad', 'noor@example.com', 'Standard')
+    await visitor.checkOut('Faizan Ahmed', 'faizan@example.com', 'Standard')
     await visitor.pause(1500)
   },
   async (visitor) => {
     await visitor.scroll(900)
     await visitor.pause(6500)
     await visitor.scroll(-500)
-    await visitor.click('link', 'Pocket Sled')
+    await visitor.click('link', 'Davara Set')
     await visitor.scroll(600)
     await visitor.pause(1500)
   },
   async (visitor) => {
-    await visitor.buy('Pocket Sled')
+    await visitor.buy('Davara Set')
     await visitor.click('checkbox', 'Gift wrap')
-    await visitor.checkOut('Lena Brandt', 'lena@example.com', 'Express')
+    await visitor.checkOut('Divya Nair', 'divya@example.com', 'Express')
     await visitor.scroll(-300)
     await visitor.pause(1500)
   },

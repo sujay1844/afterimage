@@ -1,174 +1,124 @@
 import { html, type Markup } from './html.ts'
 import type { Product, Shades } from './products.ts'
 
-type Point = readonly [x: number, y: number]
-
-/** Each drawing fills a square of 400 by 400, with the kite around its middle. */
+/** Each drawing fills a square of 400 by 400 and stands on a line at 340. */
 const DRAWINGS: Record<string, (shades: Shades) => Markup> = {
-  'fenland-diamond': drawDiamond,
-  'heron-delta': drawDelta,
-  'lantern-box': drawBox,
-  'pocket-sled': drawSled,
-  'sparrow-stunt': drawStunt,
-  'razorbill-foil': drawFoil,
-  'ribbon-tail': drawRibbon,
-  'hoop-winder': drawWinder,
+  'house-blend': (shades) => drawPacket(shades, drawBean(200, 226, 1)),
+  'estate-peaberry': (shades) => drawPacket(shades, html`${drawBean(174, 226, 0.72)} ${drawBean(226, 226, 0.72)}`),
+  'coorg-robusta': (shades) => drawPacket(shades, line(shades[3], 7, 'M206 194L184 230H214L194 262')),
+  'monsoon-malabar': (shades) => drawPacket(shades, line(shades[3], 6, 'M168 204L158 232M200 204L190 232M232 204L222 232M184 226L174 254M216 226L206 254')),
+  'cold-brew-bags': drawBottle,
+  'two-cup-filter': drawFilter,
+  'davara-set': (shades) => html`${drawSteam()} ${drawTumbler(shades)} ${drawDavara(shades)}`,
+  'powder-tin': drawTin,
 }
 
-/** The lines run out of the bottom of the picture, to whoever is flying it. */
-const LINES: Record<string, string> = {
-  'fenland-diamond': 'M197 176Q215 300 120 400',
-  'heron-delta': 'M200 262Q205 340 150 400',
-  'lantern-box': 'M168 210Q150 320 70 400',
-  'pocket-sled': 'M72 196L196 340L328 196M196 340L190 400',
-  'sparrow-stunt': 'M150 214Q168 320 172 400M250 214Q222 320 202 400',
-  'razorbill-foil': '',
-}
-
-export function drawProduct({ id, sky }: Product, shades: Shades, label?: string): Markup {
+export function drawProduct({ id, wall }: Product, shades: Shades, label?: string): Markup {
   const role = label ? html`role="img" aria-label="${label}"` : html`aria-hidden="true"`
-  return html`<div class="picture sky-${sky}">
+  return html`<div class="picture wall-${wall}">
     <svg viewBox="0 0 400 400" ${role}>
-      <path class="flying-line" d="${LINES[id] ?? ''}" />
-      <g class="kite">${DRAWINGS[id]?.(shades)}</g>
+      <path class="counter" d="M0 326H400V400H0z" />
+      <g class="item">${DRAWINGS[id]?.(shades)}</g>
     </svg>
   </div>`
 }
 
+/** Pouring from a height cools the coffee and makes the froth. */
 export function drawHero(): Markup {
+  const brass: Shades = ['#e2a82b', '#b67a14', '#fbe39c', '#2b1712']
+  const steel: Shades = ['#c3ced1', '#93a5ab', '#f4f8f8', '#2b1712']
   return html`<svg class="hero-art" viewBox="0 0 800 600" aria-hidden="true">
-    <path class="cloud" d="M560 96h150a26 26 0 0 0 0-52h-14a40 40 0 0 0-76-8a32 32 0 0 0-52 14a24 24 0 0 0-8 46z" />
-    <path class="cloud" d="M20 300h118a20 20 0 0 0 0-40h-12a32 32 0 0 0-60-6a26 26 0 0 0-42 10a18 18 0 0 0-4 36z" />
-    <path class="flying-line" d="M238 468Q370 410 452 250M238 468Q530 470 668 356M238 468Q196 330 204 180" />
-    ${placeKite('heron-delta', ['#e5352b', '#ffc928', '#ffffff', '#12263a'], 'translate(450 190) rotate(14) scale(1.12)')}
-    ${placeKite('fenland-diamond', ['#2148c7', '#ffffff', '#ffc928', '#12263a'], 'translate(676 330) rotate(8) scale(.58)')}
-    ${placeKite('lantern-box', ['#0b7a57', '#f59ab5', '#ffffff', '#12263a'], 'translate(206 140) scale(.42)')}
-    <path class="dune-far" d="M-2400 560H200C360 560 470 500 640 500S820 540 1000 540H3200V900H-2400z" />
-    <path class="dune" d="M-2400 566H-60C60 566 120 530 220 530S430 590 620 584H3200V900H-2400z" />
-    <path fill="#12263a" d="M209 531l2-26-2-22q9-7 18 0l-2 22 4 27h-6l-5-23-3 22z" />
-    <path fill="none" stroke="#12263a" stroke-width="5" stroke-linecap="round" d="M211 487L238 470M224 489L238 470" />
-    <circle cx="216" cy="467" r="8" fill="#12263a" />
+    <path class="hill-far" d="M-2400 470H-200C0 470 90 330 250 330S470 420 560 400S760 300 900 300S1300 470 1500 470H3200V900H-2400z" />
+    <path class="hill" d="M-2400 520H-300C-60 520 40 420 200 430S420 500 600 480S860 430 1000 450S1300 520 1500 520H3200V900H-2400z" />
+    <path class="hero-counter" d="M-2400 530H3200V900H-2400z" />
+    <path class="ropes" d="M110 64V-400M330 64V-400" />
+    <rect x="50" y="64" width="340" height="104" fill="#0b6b47" stroke="#2b1712" stroke-width="4" />
+    <text class="sign" x="220" y="132" lang="kn">ಫಿಲ್ಟರ್ ಕಾಫಿ</text>
+    <g transform="translate(74 225.6) scale(.91)">${DRAWINGS['two-cup-filter']!(brass)}</g>
+    <g transform="translate(545 269) scale(.78)">${DRAWINGS['house-blend']!(['#c8322b', '#ffc421', '#fff6e6', '#2b1712'])}</g>
+    <path fill="none" stroke="#7a4426" stroke-width="15" stroke-linecap="round" d="M566 152C520 176 500 260 500 470" />
+    <g transform="translate(640 128) rotate(-112) scale(.72) translate(-200 -205)">${drawTumbler(steel)}</g>
+    <g transform="translate(330 241) scale(.85)">${drawDavara(steel)}</g>
   </svg>`
 }
 
 export function drawMark(): Markup {
   return html`<svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
-    ${polygon('#e5352b', [16, 1], [16, 12], [5, 12])} ${polygon('#ffc928', [16, 1], [27, 12], [16, 12])}
-    ${polygon('#12263a', [5, 12], [16, 12], [16, 31])} ${polygon('#2148c7', [27, 12], [16, 12], [16, 31])}
+    <path fill="#0b6b47" d="M9 3H23L21.4 20H10.6z" /><path fill="#ee6c95" d="M9 3H23L22.6 8H9.4z" /><path fill="#ffc421" d="M3 18H29L25.5 29H6.5z" />
   </svg>`
 }
 
-function placeKite(id: string, shades: Shades, transform: string): Markup {
-  return html`<g transform="${transform} translate(-200 -180)"><g class="kite">${DRAWINGS[id]?.(shades)}</g></g>`
-}
-
-function drawDiamond([main, second, pale, dark]: Shades): Markup {
-  const bows = [
-    [214, 300, 20],
-    [194, 332, -30],
-    [206, 364, 25],
-  ].map(
-    ([x, y, angle]) => html`<path transform="translate(${x} ${y}) rotate(${angle})" fill="${x === 194 ? main : second}" d="M0 0l-17-9v18zl17-9v18z" />`,
-  )
-  return html`<g transform="rotate(12 200 180)">
-    ${line(dark, 2, 'M200 268C232 300 172 326 200 352S216 372 204 384')}
-    <g transform="rotate(-12 200 268)">${bows}</g>
-    ${polygon(main, [200, 44], [200, 136], [104, 136])} ${polygon(second, [200, 44], [296, 136], [200, 136])}
-    ${polygon(pale, [104, 136], [200, 136], [200, 270])} ${polygon(main, [296, 136], [200, 136], [200, 270])}
-    ${line(dark, 3.5, 'M200 40V274M100 136H300')}
-  </g>`
-}
-
-function drawDelta([main, second, pale, dark]: Shades): Markup {
+function drawPacket([main, second, pale, dark]: Shades, emblem: Markup): Markup {
   return html`<g>
-    ${line(second, 7, 'M50 236C70 280 34 300 56 352')} ${line(second, 7, 'M350 236C330 280 366 300 344 352')}
-    ${polygon(second, [200, 82], [118, 168], [132, 238], [26, 232])}
-    ${polygon(second, [200, 82], [282, 168], [268, 238], [374, 232])}
-    ${polygon(main, [200, 82], [122, 238], [200, 262])} ${polygon(main, [200, 82], [278, 238], [200, 262])}
-    ${polygon(pale, [200, 82], [122, 238], [162, 250])} ${polygon(pale, [200, 82], [278, 238], [238, 250])}
-    ${polygon(dark, [200, 150], [212, 226], [200, 262], [188, 226])}
-    ${line(dark, 3.5, 'M26 232L200 80L374 232M200 80V264M112 158H288')}
+    <path fill="${main}" d="M116 92H284L298 330Q200 348 102 330z" />
+    <path fill="${pale}" d="M111 176H289L293.700 256H106.300z" />
+    <path fill="${second}" d="M106.300 256H293.700L295.800 292H104.200z" />
+    ${emblem}
+    <path fill="${dark}" d="M112 62H288V96H112z" />
+    ${line(pale, 2.5, 'M124 79H276')}
+    <circle cx="200" cy="134" r="9" fill="none" stroke="${dark}" stroke-width="3.5" />
   </g>`
 }
 
-function drawBox([main, second, pale, dark]: Shades): Markup {
-  const cell = (top: number, front: string, side: string) => html`
-    ${polygon(dark, [118, top], [200, top - 34], [200, top + 44], [118, top + 78])}
-    ${polygon(dark, [200, top - 34], [282, top], [282, top + 78], [200, top + 44])}
-    ${polygon(front, [118, top], [200, top + 34], [200, top + 112], [118, top + 78])}
-    ${polygon(side, [200, top + 34], [282, top], [282, top + 78], [200, top + 112])}
-    ${polygon(pale, [118, top + 28], [200, top + 62], [200, top + 84], [118, top + 50])}
-    ${polygon(pale, [282, top + 28], [200, top + 62], [200, top + 84], [282, top + 50])}`
-  return html`<g transform="rotate(16 200 180)">
-    ${line(dark, 3, 'M200 34V300')} ${cell(74, main, second)} ${cell(222, second, main)}
-    ${line(dark, 3.5, 'M118 66V308M282 66V308M200 100V342')}
+function drawBean(x: number, y: number, size: number): Markup {
+  return html`<g transform="translate(${x} ${y}) rotate(28) scale(${size})">
+    <ellipse rx="22" ry="31" fill="#5b2f1c" /><path fill="none" stroke="#fff6e6" stroke-width="4" stroke-linecap="round" d="M2 -24C-12 -8 12 8 -2 24" />
   </g>`
 }
 
-function drawSled([main, second, pale, dark]: Shades): Markup {
+function drawBottle([main, second, pale, dark]: Shades): Markup {
   return html`<g>
-    ${polygon(main, [122, 70], [72, 196], [122, 290])} ${polygon(main, [278, 70], [328, 196], [278, 290])}
-    ${polygon(second, [122, 70], [174, 70], [174, 290], [122, 290])}
-    ${polygon(pale, [174, 70], [226, 70], [226, 290], [174, 290])}
-    ${polygon(second, [226, 70], [278, 70], [278, 290], [226, 290])}
-    ${polygon(dark, [148, 200], [162, 268], [134, 268])} ${polygon(dark, [252, 200], [266, 268], [238, 268])}
-    ${line(dark, 3, 'M122 70V290M278 70V290')}
+    <path fill="${pale}" d="M172 84V118C140 130 122 152 122 186V322Q122 338 138 338H262Q278 338 278 322V186C278 152 260 130 228 118V84z" />
+    <path fill="${main}" d="M122 186V322Q122 338 138 338H262Q278 338 278 322V186Q238 200 200 186T122 186z" />
+    ${line(dark, 2.5, 'M208 84C214 130 190 160 200 206')}
+    <path fill="${second}" d="M176 206H224L230 280H170z" />
+    ${line(dark, 3, 'M176 206H224')}
+    <path fill="${dark}" d="M164 54H236V86H164z" />
   </g>`
 }
 
-function drawStunt([main, second, pale, dark]: Shades): Markup {
+function drawFilter([main, second, pale, dark]: Shades): Markup {
   return html`<g>
-    ${polygon(main, [200, 92], [18, 246], [110, 226])} ${polygon(main, [200, 92], [382, 246], [290, 226])}
-    ${polygon(second, [200, 92], [110, 226], [152, 214])} ${polygon(second, [200, 92], [290, 226], [248, 214])}
-    ${polygon(pale, [200, 92], [152, 214], [200, 240])} ${polygon(pale, [200, 92], [248, 214], [200, 240])}
-    ${polygon(dark, [200, 92], [222, 134], [200, 152], [178, 134])}
-    ${line(dark, 4, 'M18 246L200 90L382 246M200 92V240M128 154H272M152 214L172 116M248 214L228 116')}
+    <circle cx="200" cy="66" r="12" fill="${second}" />
+    <path fill="${second}" d="M132 96Q200 60 268 96z" />
+    <path fill="${main}" d="M136 104H264V208H136z" /><path fill="${main}" d="M126 216H274V334H126z" />
+    <path fill="${pale}" d="M152 112H168V204H152zM142 226H158V326H142z" />
+    <path fill="${second}" d="M240 112H264V208H240zM248 226H274V334H248z" />
+    <path fill="${dark}" d="M126 94H274V104H126zM118 206H282V218H118zM120 330H280V340H120z" />
   </g>`
 }
 
-function drawFoil([main, second, pale, dark]: Shades): Markup {
-  const cells = 9
-  const at = (radius: number, step: number): Point => {
-    const angle = ((step / cells - 0.5) * 104 * Math.PI) / 180
-    return [round(200 + radius * Math.sin(angle)), round(318 - radius * Math.cos(angle))]
-  }
-  const fills = [main, pale, second]
-  const panels = Array.from({ length: cells }, (_, cell) => {
-    const fill = fills[Math.abs(cell - 4) % fills.length]!
-    const [start, bulge, end] = [at(214, cell), at(232, cell + 0.5), at(214, cell + 1)]
-    return html`<path fill="${fill}" d="M${start.join(' ')}Q${bulge.join(' ')} ${end.join(' ')}L${at(128, cell + 1).join(' ')}L${at(128, cell).join(' ')}z" />
-      <path fill="${dark}" d="M${start.join(' ')}Q${bulge.join(' ')} ${end.join(' ')}Q${at(204, cell + 0.5).join(' ')} ${start.join(' ')}" />`
-  })
-  const bridle = Array.from({ length: cells + 1 }, (_, step) => `M${at(128, step).join(' ')}L${step < 5 ? 178 : 222} 336`)
-  return html`<path class="flying-line" d="${bridle.join('')}M178 336V400M222 336V400" />${panels}`
+function drawTumbler([main, second, pale, dark]: Shades): Markup {
+  return html`<g>
+    <path fill="#fdeedd" d="M142 112Q152 84 176 94Q198 72 222 92Q250 82 258 112z" />
+    <path fill="${main}" d="M138 112H262L248 306H152z" />
+    <path fill="${pale}" d="M154 124H170L177 296H166z" /><path fill="${second}" d="M240 124H261L248 306H228z" />
+    <path fill="${dark}" d="M130 106H270V117H130z" />
+  </g>`
 }
 
-function drawRibbon([main, second, pale]: Shades): Markup {
-  const path = 'M96 70C250 30 330 90 270 140S70 170 106 232S330 214 312 286S160 330 122 352'
-  const ribbon = (color: string, dashes = 'none', offset = 0) =>
-    html`<path d="${path}" fill="none" stroke="${color}" stroke-width="34" stroke-dasharray="${dashes}" stroke-dashoffset="${offset}" />`
-  return html`${ribbon(main)} ${ribbon(second, '56 168')} ${ribbon(pale, '56 168', -112)}
-    <circle cx="86" cy="73" r="11" fill="none" stroke="#c99a2e" stroke-width="6" />`
+function drawDavara([main, second, pale, dark]: Shades): Markup {
+  return html`<g>
+    <path fill="${main}" d="M94 268H306L284 336H116z" />
+    <path fill="${pale}" d="M112 280H128L140 326H127z" /><path fill="${second}" d="M276 280H302L284 336H256z" />
+    <path fill="${dark}" d="M84 262H316V273H84z" />
+  </g>`
 }
 
-function drawWinder([main, second, pale, dark]: Shades): Markup {
-  const turns = Array.from({ length: 7 }, (_, turn) => html`<circle cx="200" cy="190" r="${74 + turn * 6}" />`)
-  return html`<path class="flying-line" d="M310 190C330 280 250 330 330 400" />
-    <circle cx="200" cy="190" r="128" fill="none" stroke="${main}" stroke-width="20" />
-    <circle cx="200" cy="190" r="92" fill="none" stroke="${second}" stroke-width="52" />
-    <g fill="none" stroke="${pale}" stroke-width="2.5">${turns}</g>
-    <circle cx="200" cy="190" r="62" fill="none" stroke="#dcb57c" stroke-width="16" />
-    <circle cx="200" cy="190" r="139" fill="none" stroke="${dark}" stroke-width="3" />`
+function drawSteam(): Markup {
+  return html`<path class="steam" d="M172 74C160 58 184 46 172 28M202 66C190 50 214 38 202 20M232 74C220 58 244 46 232 28" />`
 }
 
-function polygon(fill: string, ...points: Point[]): Markup {
-  return html`<path fill="${fill}" d="M${points.map((point) => point.join(' ')).join('L')}z" />`
+function drawTin([main, second, pale, dark]: Shades): Markup {
+  return html`<g>
+    <path fill="${main}" d="M118 122H282V338H118z" />
+    <path fill="${pale}" d="M118 176H282V270H118z" />
+    <path fill="${second}" d="M118 270H282V282H118zM118 164H282V176H118z" />
+    ${drawBean(200, 223, 0.95)}
+    <path fill="${second}" d="M108 82H292V122H108z" /><path fill="${dark}" d="M108 114H292V124H108zM114 332H286V340H114z" />
+  </g>`
 }
 
 function line(stroke: string, width: number, path: string): Markup {
   return html`<path fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" d="${path}" />`
-}
-
-function round(value: number): number {
-  return Math.round(value * 10) / 10
 }

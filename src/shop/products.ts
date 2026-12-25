@@ -1,186 +1,204 @@
-export type Category = 'single' | 'dual' | 'extras'
+export type Category = 'powder' | 'gear'
 /** Main, second, pale and dark. */
 export type Shades = readonly [main: string, second: string, pale: string, dark: string]
-export type Colour = { name: string; shades: Shades }
+export type Option = { name: string; shades: Shades }
 export type Review = { author: string; place: string; rating: number; text: string }
 export type Product = {
   id: string
   name: string
   category: Category
   price: number
-  sky: 'clear' | 'overcast' | 'dusk' | 'morning'
-  /** Lowest and highest wind force it flies in. */
-  wind?: readonly [from: number, to: number]
+  wall: 'pink' | 'grey' | 'green' | 'yellow'
+  /** First and last part of the day it suits. */
+  hours?: readonly [from: number, to: number]
   summary: string
   description: string
   facts: string[]
-  colours: Colour[]
+  /** What there is to choose, such as the blend. */
+  choice: string
+  options: Option[]
   reviews: Review[]
 }
 
 export const CATEGORIES: Record<Category, string> = {
-  single: 'One line',
-  dual: 'Two lines',
-  extras: 'Tails and line',
+  powder: 'Coffee powder',
+  gear: 'Filters and tumblers',
 }
 
-const INK = '#12263a'
-const poppy: Colour = { name: 'Poppy', shades: ['#e5352b', '#ffc928', '#ffffff', INK] }
-const harbour: Colour = { name: 'Harbour', shades: ['#2148c7', '#ff7a2f', '#eef4f5', INK] }
-const samphire: Colour = { name: 'Samphire', shades: ['#0b7a57', '#f59ab5', '#f7f3c6', INK] }
-const buoy: Colour = { name: 'Buoy', shades: ['#ff7a2f', '#12263a', '#ffffff', INK] }
-const lemon: Colour = { name: 'Lemon', shades: ['#ffc928', '#2148c7', '#ffffff', INK] }
-const thrift: Colour = { name: 'Thrift', shades: ['#ec5f8f', '#0b7a57', '#ffe9ef', INK] }
+const INK = '#2b1712'
+const steel: Option = { name: 'Steel', shades: ['#c3ced1', '#93a5ab', '#f4f8f8', INK] }
+const brass: Option = { name: 'Brass', shades: ['#e2a82b', '#b67a14', '#fbe39c', INK] }
+const copper: Option = { name: 'Copper', shades: ['#cf7747', '#9c4d27', '#f6c3a2', INK] }
+
+/** The same packet with a stripe that tells how much chicory is in it. */
+function blends(main: string, names: string[]): Option[] {
+  const stripes: Record<string, string> = { 'No chicory': '#0b7a4b', '80:20': '#ffc421', '70:30': '#ee6c95' }
+  return names.map((name) => ({ name, shades: [main, stripes[name]!, '#fff6e6', INK] }))
+}
 
 export const PRODUCTS: Product[] = [
   {
-    id: 'fenland-diamond',
-    name: 'Fenland Diamond',
-    category: 'single',
-    price: 34,
-    sky: 'clear',
-    wind: [2, 4],
-    summary: 'The kite you drew as a child, with better spars.',
+    id: 'house-blend',
+    name: 'House Blend',
+    category: 'powder',
+    price: 340,
+    wall: 'pink',
+    hours: [1, 3],
+    summary: 'The one your filter already knows.',
     description:
-      'Four panels, two spars and a tail with seven bows. It climbs steadily, sits still, and forgives whoever is holding the line. Most people start here, and quite a few stay.',
-    facts: ['80 by 95 cm', 'Ripstop nylon on birch spars', 'Comes with 30 m of line', 'Ages five and up'],
-    colours: [poppy, harbour, samphire],
+      'Plantation A and peaberry, roasted dark enough to stand up to milk. Ground for a filter, never for a machine. The first decoction is thick, and the second is still worth drinking.',
+    facts: ['250 g, about 30 tumblers', 'Roasted this week', 'Ground for South Indian filters', 'Keeps for a month in a tin'],
+    choice: 'Coffee to chicory',
+    options: blends('#c8322b', ['80:20', '70:30', 'No chicory']),
     reviews: [
-      { author: 'Marit', place: 'Bergen', rating: 5, text: 'Up on the first try, with a six-year-old running the wrong way.' },
-      { author: 'Tomasz', place: 'Gdynia', rating: 5, text: 'Lost a spar in a hedge. A new one came in the post two days later.' },
-      { author: 'Aoife', place: 'Sligo', rating: 4, text: 'Lovely kite. Take the bows off the tail before you put it in a bag, or bring patience.' },
-      { author: 'Jonas', place: 'Aarhus', rating: 5, text: 'Flew it for two hours while the soup got cold.' },
+      { author: 'Lakshmi', place: 'Jayanagar', rating: 5, text: 'My mother asked which shop it was from. She has never asked before.' },
+      { author: 'Imran', place: 'Frazer Town', rating: 5, text: 'Ordered at noon, drinking it the next day by lunch.' },
+      { author: 'Pooja', place: 'HSR Layout', rating: 4, text: 'Go for 70:30 if you like it thick. 80:20 if you like to taste the coffee.' },
+      { author: 'Vikram', place: 'Mysuru', rating: 5, text: 'Better than what I carry back from home, and I am from Hassan.' },
     ],
   },
   {
-    id: 'heron-delta',
-    name: 'Heron Delta',
-    category: 'single',
-    price: 58,
-    sky: 'dusk',
-    wind: [1, 4],
-    summary: 'Two metres of wing for days with hardly any wind.',
+    id: 'estate-peaberry',
+    name: 'Estate Peaberry',
+    category: 'powder',
+    price: 480,
+    wall: 'grey',
+    hours: [2, 4],
+    summary: 'Small round beans from one hill in Chikkamagaluru.',
     description:
-      'The Heron goes up when flags hang limp. A deep keel keeps it pointed at the sky, and the wings flex in a gust instead of fighting it. Tie the line to a fence post and it will still be there after lunch.',
-    facts: ['205 cm across', 'Ripstop polyester on carbon spars', 'Comes with 50 m of line', 'Rolls up to 100 cm'],
-    colours: [harbour, poppy, thrift],
+      'One bean in a hundred grows alone in its cherry and comes out round. These are from a single estate under Mullayanagiri. Light, a bit like jaggery, and good without milk if you are that person.',
+    facts: ['250 g, about 28 tumblers', 'Grown at 1,200 metres', 'Shade grown, washed', 'Medium roast'],
+    choice: 'Coffee to chicory',
+    options: blends('#ffc421', ['No chicory', '80:20']),
     reviews: [
-      { author: 'Ilse', place: 'Ghent', rating: 5, text: 'There was no wind. It flew anyway.' },
-      { author: 'Pedro', place: 'Aveiro', rating: 4, text: 'Beautiful in the evening. It is long when rolled, so measure your car.' },
-      { author: 'Hanne', place: 'Husum', rating: 5, text: 'My father is 81 and has taken it over completely.' },
-      { author: 'Colm', place: 'Galway', rating: 4, text: 'Steady as a table until about force four, then I brought it in.' },
+      { author: 'Arjun', place: 'Indiranagar', rating: 5, text: 'Finally stopped paying three hundred rupees for a pour-over.' },
+      { author: 'Shreya', place: 'Koramangala', rating: 4, text: 'Lovely black. With milk it gets a little lost.' },
+      { author: 'Thomas', place: 'Kochi', rating: 5, text: 'Smells like the drive up the ghat.' },
+      { author: 'Nandini', place: 'Basavanagudi', rating: 5, text: 'I keep it for Sundays.' },
     ],
   },
   {
-    id: 'lantern-box',
-    name: 'Lantern Box',
-    category: 'single',
-    price: 72,
-    sky: 'morning',
-    wind: [4, 6],
-    summary: 'Two square cells that like a proper blow.',
+    id: 'coorg-robusta',
+    name: 'Coorg Robusta',
+    category: 'powder',
+    price: 290,
+    wall: 'yellow',
+    hours: [5, 7],
+    summary: 'Twice the caffeine. For release nights.',
     description:
-      'Box kites need wind, and then they do not move at all. The Lantern stands in the sky as if on a shelf. The cross spars are tensioned by hand, so it packs down to a bundle the size of an umbrella.',
-    facts: ['60 by 60 by 90 cm', 'Cotton lawn on spruce spars', 'Comes with 60 m of line', 'Four spare ferrules included'],
-    colours: [samphire, harbour, poppy],
+      'Robusta gets looked down on by people who sleep eight hours. This one is dark, strong and holds its froth when you pour it from a height. Please do not have it after ten unless something is down.',
+    facts: ['250 g, about 32 tumblers', 'From pepper estates near Madikeri', 'Dark roast', 'Makes the best froth'],
+    choice: 'Coffee to chicory',
+    options: blends('#0b6b47', ['80:20', '70:30', 'No chicory']),
     reviews: [
-      { author: 'Greta', place: 'Rostock', rating: 5, text: 'Putting it together takes ten minutes and is half the fun.' },
-      { author: 'Luc', place: 'Brest', rating: 5, text: 'Force five, not a wobble. People came over to ask.' },
-      { author: 'Sanne', place: 'Texel', rating: 3, text: 'Good kite, but it really does need wind. Believe the table.' },
-      { author: 'Matteo', place: 'Trieste', rating: 5, text: 'It hangs in our hallway when it is not flying.' },
+      { author: 'Rahul', place: 'Whitefield', rating: 5, text: 'Migration finished at 4 am. So did the packet.' },
+      { author: 'Deepa', place: 'Madikeri', rating: 5, text: 'Tastes like home and works like an alarm.' },
+      { author: 'Sneha', place: 'Bellandur', rating: 4, text: 'One tumbler is enough. Two is a decision.' },
+      { author: 'Joseph', place: 'Cooke Town', rating: 5, text: 'The froth sits there till the last sip.' },
     ],
   },
   {
-    id: 'pocket-sled',
-    name: 'Pocket Sled',
-    category: 'single',
-    price: 19,
-    sky: 'overcast',
-    wind: [2, 5],
-    summary: 'No spars, nothing to break. Lives in a coat.',
+    id: 'monsoon-malabar',
+    name: 'Monsoon Malabar',
+    category: 'powder',
+    price: 420,
+    wall: 'pink',
+    hours: [4, 6],
+    summary: 'Left out in the rain on purpose.',
     description:
-      'The wind itself holds the Sled open, so there is nothing to put together and nothing to snap. Stuff it into its pouch, forget about it, and find it again on the next good beach.',
-    facts: ['55 by 65 cm', 'Ripstop nylon, no spars', 'Comes with 20 m of line', 'Weighs 60 g with its pouch'],
-    colours: [lemon, thrift, buoy],
+      'The beans sit in open warehouses in Mangaluru from June to September and swell in the wet wind. What comes out is mellow, earthy and hardly sour at all. Made for four in the afternoon, when it is pouring anyway.',
+    facts: ['250 g, about 28 tumblers', 'Monsooned for twelve weeks', 'Low acid, easy on the stomach', 'Medium dark roast'],
+    choice: 'Coffee to chicory',
+    options: blends('#2d5f8b', ['No chicory', '80:20', '70:30']),
     reviews: [
-      { author: 'Niamh', place: 'Cork', rating: 5, text: 'It has been in my coat since March. Flown on eleven beaches.' },
-      { author: 'Olek', place: 'Sopot', rating: 4, text: 'It folds up when the wind drops, and opens again by itself.' },
-      { author: 'Britt', place: 'Ystad', rating: 5, text: 'Bought one, then three more for the cousins.' },
-      { author: 'Hugo', place: 'Biarritz', rating: 4, text: 'The line is a bit short for me. The kite is great.' },
+      { author: 'Kavya', place: 'Mangaluru', rating: 5, text: 'With rain outside and a plate of bajji. That is the review.' },
+      { author: 'Suresh', place: 'Rajajinagar', rating: 4, text: 'Very smooth. I add a little of the Robusta.' },
+      { author: 'Ayesha', place: 'Richmond Town', rating: 5, text: 'My stomach has forgiven me for coffee.' },
+      { author: 'Girish', place: 'Udupi', rating: 5, text: 'They got the monsoon right.' },
     ],
   },
   {
-    id: 'sparrow-stunt',
-    name: 'Sparrow Stunt',
-    category: 'dual',
-    price: 84,
-    sky: 'morning',
-    wind: [3, 6],
-    summary: 'Pull left, go left. A first kite for tricks.',
+    id: 'cold-brew-bags',
+    name: 'Cold Brew Bags',
+    category: 'powder',
+    price: 380,
+    wall: 'yellow',
+    hours: [3, 5],
+    summary: 'Fridge at night, coffee by stand-up.',
     description:
-      'A small two-line kite that answers quickly and shrugs off a nosedive. The leading edge is sewn double where it tends to hit the sand. Expect a loop within ten minutes and a sore neck by evening.',
-    facts: ['145 cm across', 'Ripstop polyester on fibreglass spars', 'Two 25 m lines and wrist straps', 'Ages ten and up'],
-    colours: [thrift, poppy, harbour],
+      'Drop a bag in a bottle of water before you sleep and take it out in the morning. No filter, no waiting, nothing to wash. For April, when even the fan is tired.',
+    facts: ['Five bags, one litre each', 'Coarse ground', 'Steep for twelve hours', 'The bags go in the compost'],
+    choice: 'Roast',
+    options: [
+      { name: 'Medium', shades: ['#7a4426', '#ffc421', '#fdf3ea', INK] },
+      { name: 'Dark', shades: ['#3e1f14', '#ee6c95', '#fdf3ea', INK] },
+    ],
     reviews: [
-      { author: 'Femke', place: 'Zandvoort', rating: 5, text: 'Crashed it about forty times on the first day. Not a mark on it.' },
-      { author: 'Rui', place: 'Peniche', rating: 5, text: 'Fast, but it tells you what it is going to do.' },
-      { author: 'Kasia', place: 'Hel', rating: 4, text: 'Untangling the lines is a skill of its own.' },
-      { author: 'Declan', place: 'Bundoran', rating: 5, text: 'My daughter does figure eights. I hold the bag.' },
+      { author: 'Nikhil', place: 'Electronic City', rating: 5, text: 'The office fridge has my name on four bottles.' },
+      { author: 'Tanvi', place: 'Sadashivanagar', rating: 4, text: 'Twelve hours means twelve. I tried six.' },
+      { author: 'Harish', place: 'Chennai', rating: 5, text: 'Bengaluru does not know what April is. This helped.' },
+      { author: 'Meghana', place: 'Yelahanka', rating: 4, text: 'Good with tonic water, do not tell my grandfather.' },
     ],
   },
   {
-    id: 'razorbill-foil',
-    name: 'Razorbill Foil',
-    category: 'dual',
-    price: 96,
-    sky: 'clear',
-    wind: [3, 6],
-    summary: 'A soft wing that pulls like a large dog.',
+    id: 'two-cup-filter',
+    name: 'Two-Cup Filter',
+    category: 'gear',
+    price: 850,
+    wall: 'green',
+    summary: 'Two chambers, one plunger, no electricity.',
     description:
-      'Nine cells fill with air and become a wing. The Razorbill has no hard parts, so it lands softly, but it does pull: put your heels in, and keep it away from small children in a force six.',
-    facts: ['180 cm across', 'Ripstop nylon, no spars', 'Two 25 m lines and wrist straps', 'Ages fourteen and up'],
-    colours: [buoy, samphire, lemon],
+      'Powder on top, hot water over it, and then you leave it alone. The holes are punched small enough to be slow, which is the whole point. Works in a power cut, and will outlive your espresso machine.',
+    facts: ['200 ml of decoction', '16 cm tall', 'Lid, plunger and two chambers', 'Spare plates always in stock'],
+    choice: 'Metal',
+    options: [brass, steel, copper],
     reviews: [
-      { author: 'Signe', place: 'Thy', rating: 5, text: 'It moved me two metres along the beach. I am not a small person.' },
-      { author: 'Bram', place: 'Ostend', rating: 4, text: 'Shake the sand out of the cells or it gets heavy.' },
-      { author: 'Elena', place: 'Santander', rating: 5, text: 'Folds up smaller than my towel.' },
-      { author: 'Finn', place: 'Sylt', rating: 5, text: 'Better exercise than the thing I was paying for monthly.' },
+      { author: 'Raghav', place: 'Malleshwaram', rating: 5, text: 'Set it at night, wake up to decoction. Peak automation.' },
+      { author: 'Farah', place: 'Shivajinagar', rating: 5, text: 'Slow drip, no powder at the bottom.' },
+      { author: 'Anitha', place: 'Coimbatore', rating: 4, text: 'The brass needs tamarind once a month. It is worth it.' },
+      { author: 'Rohit', place: 'Pune', rating: 5, text: 'Replaced a machine that cost forty times as much.' },
     ],
   },
   {
-    id: 'ribbon-tail',
-    name: 'Ribbon Tail',
-    category: 'extras',
-    price: 14,
-    sky: 'dusk',
-    summary: 'Nine metres of ribbon to steady a nervous kite.',
+    id: 'davara-set',
+    name: 'Davara Set',
+    category: 'gear',
+    price: 320,
+    wall: 'pink',
+    summary: 'A tumbler, a bowl, and something to do with your hands.',
     description:
-      'A tail adds drag at the bottom, which is what a twitchy kite needs. This one clips onto anything we make, and onto most things we do not. It also looks very good on a bicycle.',
-    facts: ['9 m long, 6 cm wide', 'Ripstop offcuts from the workshop', 'Clips on with a brass swivel', 'Weighs 40 g'],
-    colours: [poppy, samphire, lemon],
+      'Pour it from the tumbler to the davara and back until it is cool enough and has a proper head of froth. Start low. A metre is for people who have already ruined a shirt.',
+    facts: ['Holds 150 ml', 'Rolled rim, will not cut', 'Safe in the dishwasher', 'Stacks'],
+    choice: 'Metal',
+    options: [steel, brass, copper],
     reviews: [
-      { author: 'Yara', place: 'Porto', rating: 5, text: 'Calmed the Diamond down in a gusty bay.' },
-      { author: 'Emil', place: 'Skagen', rating: 5, text: 'Yes, it is on the bicycle.' },
-      { author: 'Roos', place: 'Domburg', rating: 4, text: 'Wind it around your hand, never into a ball. Trust me.' },
-      { author: 'Kieran', place: 'Tramore', rating: 5, text: 'Made from offcuts, so no two are quite the same.' },
+      { author: 'Sanjana', place: 'JP Nagar', rating: 5, text: 'Bought one. Then three more, because people come home.' },
+      { author: 'Kiran', place: 'Hubballi', rating: 5, text: 'Right weight, right rim. Someone here drinks coffee.' },
+      { author: 'Varun', place: 'Marathahalli', rating: 4, text: 'It gets hot. It is supposed to. Hold it by the rim.' },
+      { author: 'Zoya', place: 'Hyderabad', rating: 5, text: 'I use it for chai. Sorry.' },
     ],
   },
   {
-    id: 'hoop-winder',
-    name: 'Hoop Winder',
-    category: 'extras',
-    price: 22,
-    sky: 'overcast',
-    summary: 'A beech hoop with sixty metres of line on it.',
+    id: 'powder-tin',
+    name: 'Powder Tin',
+    category: 'gear',
+    price: 260,
+    wall: 'grey',
+    summary: 'Shuts tight. Survives the monsoon.',
     description:
-      'Winding in by hand is where fingers get cut. The Hoop is wide enough to hold in two hands and turns the line in at half a metre a go. The end is spliced, so there is no knot to come undone.',
-    facts: ['22 cm across', 'Oiled beech, painted rim', '60 m of braided line, holds 40 kg', 'Fits every single-line kite here'],
-    colours: [harbour, buoy, thrift],
+      'Coffee powder and July do not get along. This tin has a second lid inside, so the damp stays out and the smell stays in. It takes one whole packet, without a rubber band.',
+    facts: ['Holds 250 g', 'Two lids', 'Painted by hand in Channapatna', 'Do not store dal in it'],
+    choice: 'Colour',
+    options: [
+      { name: 'Auto yellow', shades: ['#ffc421', '#0b6b47', '#fff6e6', INK] },
+      { name: 'Tabebuia', shades: ['#ee6c95', '#2b1712', '#fff0f4', INK] },
+      { name: 'Metro purple', shades: ['#6b3f98', '#ffc421', '#f5eefb', INK] },
+    ],
     reviews: [
-      { author: 'Astrid', place: 'Odense', rating: 5, text: 'Why did I ever wind line around a stick.' },
-      { author: 'Paulo', place: 'Nazaré', rating: 5, text: 'Feels good in the hands, also in January.' },
-      { author: 'Wim', place: 'Katwijk', rating: 4, text: 'The paint wears a little on the rim. I like it more now.' },
-      { author: 'Orla', place: 'Dingle', rating: 5, text: 'Sixty metres is higher than you think.' },
+      { author: 'Bhavana', place: 'Vijayanagar', rating: 5, text: 'Opened it after two weeks. Still smells like the first day.' },
+      { author: 'Abhishek', place: 'Kolkata', rating: 4, text: 'The inner lid is tight. Use a spoon.' },
+      { author: 'Rekha', place: 'Banashankari', rating: 5, text: 'There is dal in it now. It is also good for dal.' },
+      { author: 'Joel', place: 'Whitefield', rating: 5, text: 'The purple one matches my commute.' },
     ],
   },
 ]
@@ -189,6 +207,6 @@ export function findProduct(id: string | null): Product | undefined {
   return PRODUCTS.find((product) => product.id === id)
 }
 
-export function findColour(productId: string, name: string): Colour | undefined {
-  return findProduct(productId)?.colours.find((colour) => colour.name === name)
+export function findOption(productId: string, name: string): Option | undefined {
+  return findProduct(productId)?.options.find((option) => option.name === name)
 }

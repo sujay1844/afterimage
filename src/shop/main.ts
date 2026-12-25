@@ -24,7 +24,7 @@ setUpDrawer()
 startRouter((params) => {
   const { title, element } = openPage(params)
   closeDrawer()
-  document.title = `${title} | Lull & Gust`
+  document.title = `${title} | First Decoction`
   find(document, '#main').replaceChildren(element)
   markCurrentLink()
 })
@@ -54,7 +54,7 @@ function openPage(params: URLSearchParams): Page {
 function renderHeader(): void {
   render(
     find(document, '#site-header'),
-    html`<a class="brand" href="${linkTo()}">${drawMark()}<span>Lull &amp; Gust</span></a>
+    html`<a class="brand" href="${linkTo()}">${drawMark()}<span>First Decoction</span></a>
       <nav aria-label="Main">
         <a href="${linkTo('cart')}" aria-describedby="cart-count">
           Cart <span class="count" id="cart-count" aria-hidden="true"></span>
@@ -83,8 +83,8 @@ function renderFooter(): void {
   render(
     find(document, '#site-footer'),
     html`<div>
-        <p><strong>The shed</strong><br>Slipway 4, on the estuary<br>Thursday to Saturday, ten to five</p>
-        <p><strong>Broken spar?</strong><br>Tell us the length and we post a new one<br>for the price of the stamp.</p>
+        <p><strong>The shop</strong><br>8th Cross, Malleshwaram, Bengaluru<br>Monday to Saturday, seven to one</p>
+        <p><strong>Lost the filter plate?</strong><br>Tell us the size and we post a new one<br>for the price of the stamp.</p>
       </div>
       <p class="recording">
         This is a demo shop, and your visit is being recorded.

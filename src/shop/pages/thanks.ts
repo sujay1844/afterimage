@@ -8,9 +8,9 @@ export type Order = { id: string; lines: Line[]; total: number; delivery: Delive
 
 const STORAGE_KEY = 'shop:order'
 const NEXT_STEPS: Record<Delivery, string> = {
-  standard: 'We pack it today. It should be with you in three to five working days.',
-  express: 'We pack it right away. It should be with you tomorrow.',
-  collect: 'It is waiting for you at the shed, Thursday to Saturday from ten to five.',
+  standard: 'We pack it today. It should be with you in two to four working days.',
+  express: 'We pack it right away. It should be with you by noon tomorrow.',
+  collect: 'It is waiting for you at the shop, Monday to Saturday from seven to one.',
 }
 
 export function saveOrder(order: Order): void {
@@ -25,9 +25,9 @@ export function thanksPage(): Page {
 
 function receipt({ id, lines, total, delivery, wrapNote }: Order): Markup {
   return html`<div class="thanks-text">
-      <h1 tabindex="-1">Thank you. Now watch the trees.</h1>
+      <h1 tabindex="-1">Thank you. Put the water on.</h1>
       <p>${NEXT_STEPS[delivery]}</p>
-      <a class="button" href="${linkTo()}">Back to the kites</a>
+      <a class="button" href="${linkTo()}">Back to the coffee</a>
     </div>
     <section class="receipt" aria-labelledby="receipt-title">
       <h2 id="receipt-title">Order ${id}</h2>
@@ -41,6 +41,6 @@ function noOrder(): Markup {
   return html`<div class="thanks-text">
     <h1 tabindex="-1">No order yet</h1>
     <p>Once you have ordered something, it shows up here.</p>
-    <a class="button" href="${linkTo()}">Look at the kites</a>
+    <a class="button" href="${linkTo()}">Look at the coffee</a>
   </div>`
 }

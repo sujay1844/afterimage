@@ -67,7 +67,7 @@ function cartContent(discountDraft: string): Markup {
           <input type="checkbox" id="gift-wrap" aria-describedby="gift-wrap-detail" ${cart.giftWrap && 'checked'}>
           <label for="gift-wrap">Gift wrap</label>
           <span class="price">${formatPrice(WRAP_PRICE)}</span>
-          <span class="muted" id="gift-wrap-detail">Brown paper, kite string and a card</span>
+          <span class="muted" id="gift-wrap-detail">Newspaper, jute string and a card</span>
         </div>
         ${cart.discountCode ? appliedDiscount(cart.discountCode) : discountField(discountDraft)}
         ${sumRows(cart)}
@@ -79,8 +79,8 @@ function cartContent(discountDraft: string): Markup {
 function emptyContent(): Markup {
   return html`<div class="empty">
     <h1 tabindex="-1">Your cart is empty</h1>
-    <p>Light air this morning, picking up later. A good day to choose something.</p>
-    <a class="button" href="${linkTo()}">Look at the kites</a>
+    <p>Decoction takes twenty minutes anyway. Enough time to choose something.</p>
+    <a class="button" href="${linkTo()}">Look at the coffee</a>
   </div>`
 }
 
@@ -91,7 +91,7 @@ function cartLine(line: Line): Markup {
     ${drawLine(line)}
     <div class="line-text">
       <h2><a href="${linkTo('product', line.productId)}" aria-label="${name}">${productName}</a></h2>
-      <span class="muted">${line.colour}, ${formatPrice(price)} each</span>
+      <span class="muted">${line.option}, ${formatPrice(price)} each</span>
     </div>
     <quantity-picker value="${line.quantity}" label="${name}" data-key="${keyOf(line)}"></quantity-picker>
     <strong class="price">${formatPrice(priceOf(line))}</strong>
