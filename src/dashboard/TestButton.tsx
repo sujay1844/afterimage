@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import type { SessionDetail } from '../shared/protocol.ts'
+import type { Marker, SessionDetail } from '../shared/protocol.ts'
 import { api } from './api.ts'
 import { Icon } from './icons.tsx'
 
@@ -44,6 +44,11 @@ export function TestButton({ session }: { session: SessionDetail }) {
       </dialog>
     </>
   )
+}
+
+/** What the test checks for. Without any of it, there is nothing the test could catch. */
+export function isReproducible({ kind, label }: Marker): boolean {
+  return kind === 'error' || (kind === 'request' && / 5\d\d$/.test(label))
 }
 
 export function closeOnBackdrop({ target, currentTarget }: { target: EventTarget; currentTarget: HTMLDialogElement }): void {

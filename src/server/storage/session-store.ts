@@ -16,18 +16,18 @@ export type NewBlock = {
   data: Buffer
 }
 
-export type StoredSession = Omit<SessionSummary, 'storedBytes' | 'isLive'> & { lastSequence: number }
+export type StoredSession = Omit<SessionSummary, 'storedBytes' | 'problem' | 'isLive'> & { lastSequence: number }
 
 /** Everything a session gained since it was last saved. */
 export type SessionUpdate = { session: StoredSession; blocks: NewBlock[]; markers: Marker[]; moments: TextMoment[]; activity: Map<number, number> }
 
 type BlockRow = BlockInfo & { object: string; offset: number }
+type SummaryRow = Omit<SessionSummary, 'problem' | 'isLive'> & { problem: string | null }
 
 const SESSION_FIELDS: Record<Exclude<keyof StoredSession, 'id'>, string> = {
   user: 'user',
   startedAt: 'started_at',
   endedAt: 'ended_at',
-  activeMs: 'active_ms',
   url: 'url',
   title: 'title',
   pageCount: 'page_count',
@@ -35,10 +35,6 @@ const SESSION_FIELDS: Record<Exclude<keyof StoredSession, 'id'>, string> = {
   width: 'width',
   height: 'height',
   eventCount: 'event_count',
-  clickCount: 'click_count',
-  errorCount: 'error_count',
-  rageCount: 'rage_count',
-  deadCount: 'dead_count',
   gapCount: 'gap_count',
   lastSequence: 'last_sequence',
 }
@@ -50,14 +46,20 @@ const SAVE_SESSION = `
   ON CONFLICT (id) DO UPDATE SET ${FIELDS.map(([, column]) => `${column} = excluded.${column}`).join(', ')}`
 const SESSION_NUMBER = '(SELECT number FROM sessions WHERE id = :id)'
 const STORED_BYTES = '(SELECT coalesce(sum(length), 0) FROM blocks WHERE session_id = sessions.id) AS storedBytes'
+const PROBLEM = `(
+  SELECT json_object('at', at, 'kind', kind, 'label', label) FROM markers
+  WHERE session_id = sessions.id AND kind != 'navigate'
+  ORDER BY CASE kind WHEN 'error' THEN 1 WHEN 'request' THEN 2 WHEN 'console' THEN 3 WHEN 'rage' THEN 4 ELSE 5 END, at
+  LIMIT 1
+) AS problem`
+const SUMMARY_COLUMNS = `${SESSION_COLUMNS}, ${STORED_BYTES}, ${PROBLEM}`
 const BLOCK_COLUMNS = 'ordinal, kind, object, offset, length, from_time AS "from", to_time AS "to"'
 
 const MAX_CACHED_TEXTS = 50_000
 
 export const FILTERS = {
   all: 'TRUE',
-  errors: 'error_count > 0',
-  frustrated: 'rage_count + dead_count > 0',
+  problems: "EXISTS (SELECT 1 FROM markers WHERE session_id = sessions.id AND kind != 'navigate')",
 }
 
 export type ListOptions = { filter: keyof typeof FILTERS; before: number; limit: number }
@@ -138,15 +140,17 @@ export class SessionStore {
   }
 
   summary(sessionId: string): Omit<SessionSummary, 'isLive'> | undefined {
-    return this.database.get(`SELECT ${SESSION_COLUMNS}, ${STORED_BYTES} FROM sessions WHERE id = :id`, { id: sessionId })
+    const row = this.database.get<SummaryRow>(`SELECT ${SUMMARY_COLUMNS} FROM sessions WHERE id = :id`, { id: sessionId })
+    return row && toSummary(row)
   }
 
   list({ filter, before, limit }: ListOptions): Omit<SessionSummary, 'isLive'>[] {
-    return this.database.all(
-      `SELECT ${SESSION_COLUMNS}, ${STORED_BYTES} FROM sessions
+    const rows = this.database.all<SummaryRow>(
+      `SELECT ${SUMMARY_COLUMNS} FROM sessions
        WHERE started_at < :before AND ${FILTERS[filter]} ORDER BY started_at DESC LIMIT :limit`,
       { before, limit },
     )
+    return rows.map(toSummary)
   }
 
   /** Counts user events in equal slices of the session. */
@@ -276,4 +280,8 @@ export class SessionStore {
       )
     }
   }
+}
+
+function toSummary({ problem, ...session }: SummaryRow): Omit<SessionSummary, 'isLive'> {
+  return { ...session, problem: problem === null ? null : JSON.parse(problem) }
 }

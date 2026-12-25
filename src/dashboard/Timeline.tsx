@@ -5,6 +5,8 @@ import { formatDuration } from './format.ts'
 import { Icon } from './icons.tsx'
 
 const STEP = 5000
+/** How long before a problem to start playing, so that you see what led to it. */
+export const LEAD_IN = 1500
 /** Markers closer together than this many pixels are shown as one. */
 const CLUSTER_DISTANCE = 26
 /** Worst first. */
@@ -83,7 +85,7 @@ export function Timeline({ player, session }: { player: Player; session: Session
             className={`marker ${kind}`}
             style={{ left: `${share(at) * 100}%` }}
             aria-label={`${MARKER_NAMES[kind]} at ${formatDuration(at - startedAt)}: ${members[0]!.label}`}
-            onClick={() => player.playFrom(Math.max(at - 1500, startedAt))}
+            onClick={() => player.playFrom(Math.max(at - LEAD_IN, startedAt))}
           >
             <Icon name={kind} size={16} />
             {members.length > 1 && <span className="count">{members.length}</span>}

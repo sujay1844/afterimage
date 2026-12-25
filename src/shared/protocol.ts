@@ -25,7 +25,6 @@ export type SessionSummary = {
   user: string | null
   startedAt: number
   endedAt: number
-  activeMs: number
   /** Address and title of the last page. */
   url: string
   title: string
@@ -34,10 +33,8 @@ export type SessionSummary = {
   width: number
   height: number
   eventCount: number
-  clickCount: number
-  errorCount: number
-  rageCount: number
-  deadCount: number
+  /** The worst thing that went wrong, and of several equally bad ones the first. */
+  problem: Marker | null
   /** Batches that never arrived. */
   gapCount: number
   storedBytes: number

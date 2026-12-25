@@ -7,7 +7,6 @@
     "start": "pnpm build && node src/server/main.ts",
     "visitors": "node scripts/visitors.ts",
     "build": "node scripts/build.ts",
-    "dev": "vite",
     "test": "pnpm build && nice -n 10 vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",

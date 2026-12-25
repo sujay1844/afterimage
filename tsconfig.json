@@ -27,7 +27,6 @@
     "tests",
     "scripts",
     "bench",
-    "playground",
     "vitest.config.ts"
   ]
 }

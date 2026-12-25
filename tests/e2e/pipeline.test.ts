@@ -67,6 +67,8 @@ test('keeps one session across pages, and loses nothing when a page closes', asy
   const page = await visit()
   const id = await sessionOf(page)
   await add(page)
+  // Text that is gone sooner than anyone could read it is not searchable.
+  await page.waitForTimeout(150)
   await page.getByRole('link').click()
   await page.waitForURL('**/index.html?page=2')
   expect(await sessionOf(page)).toBe(id)
@@ -77,7 +79,10 @@ test('keeps one session across pages, and loses nothing when a page closes', asy
   await expect.poll(() => backend.store.search('teapot', 10).length, { timeout: 8000 }).toBe(3)
   const urls = backend.store.markers(id).filter(({ kind }) => kind === 'navigate')
   expect(urls.map(({ label }) => label)).toEqual(['/site/index.html', '/site/index.html?page=2'])
-  expect(backend.store.get(id)).toMatchObject({ gapCount: 0, clickCount: 4, pageCount: 2 })
+  expect(backend.store.get(id)).toMatchObject({ gapCount: 0, pageCount: 2 })
+  const stored = backend.store.blocks(id).filter(({ kind }) => kind === 'events')
+  const events = await Promise.all(stored.map((block) => backend.store.readEvents(id, block)))
+  expect(events.flat().filter(({ type }) => type === 'click')).toHaveLength(4)
   expect(await backend.pipeline.isLive(id)).toBe(false)
 })
 
@@ -167,7 +172,7 @@ test('exports a test that fails while the bug is there, and passes once it is fi
   await page.getByLabel('Card holder').pressSequentially('Mira')
   await add(page)
   await page.getByRole('button', { name: 'Pay now' }).click()
-  await expect.poll(() => backend.store.get(id)?.errorCount, { timeout: 8000 }).toBe(1)
+  await expect.poll(() => backend.store.summary(id)?.problem?.kind, { timeout: 8000 }).toBe('error')
   const code = await (await fetch(`${base}/api/sessions/${id}/test`)).text()
 
   const run = async (test: string) => {

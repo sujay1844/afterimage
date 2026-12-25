@@ -59,8 +59,6 @@ export class ActiveSession {
     this.meta = meta
     this.nextOrdinal = nextOrdinal
     this.insights = new Insights((marker) => this.mark(marker))
-    this.insights.activeMs = meta.activeMs
-    this.insights.clickCount = meta.clickCount
     this.timeline = new TextTimeline((moment) => this.moments.push(moment))
   }
 
@@ -122,8 +120,7 @@ export class ActiveSession {
     this.markers = []
     this.moments = []
     this.activity = new Map()
-    const { activeMs, clickCount } = this.insights
-    return { session: { ...this.meta, activeMs, clickCount }, blocks, markers, moments, activity }
+    return { session: { ...this.meta }, blocks, markers, moments, activity }
   }
 
   /** Called when the session is over. */
@@ -218,9 +215,6 @@ export class ActiveSession {
 
   private mark(marker: Marker): void {
     this.markers.push({ ...marker, label: marker.label.slice(0, 300) })
-    if (marker.kind === 'error' || marker.kind === 'console') this.meta.errorCount++
-    if (marker.kind === 'rage') this.meta.rageCount++
-    if (marker.kind === 'dead') this.meta.deadCount++
   }
 }
 
@@ -230,7 +224,6 @@ function newSession(id: string, userAgent: string): StoredSession {
     user: null,
     startedAt: 0,
     endedAt: 0,
-    activeMs: 0,
     url: '',
     title: '',
     pageCount: 0,
@@ -238,10 +231,6 @@ function newSession(id: string, userAgent: string): StoredSession {
     width: 0,
     height: 0,
     eventCount: 0,
-    clickCount: 0,
-    errorCount: 0,
-    rageCount: 0,
-    deadCount: 0,
     gapCount: 0,
     lastSequence: 0,
   }

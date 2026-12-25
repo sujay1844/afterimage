@@ -8,7 +8,7 @@ import { Icon } from './icons.tsx'
 import { Link, useUrl } from './router.tsx'
 import { LiveBadge } from './SessionList.tsx'
 import { StepPanel } from './StepPanel.tsx'
-import { TestButton } from './TestButton.tsx'
+import { isReproducible, TestButton } from './TestButton.tsx'
 import { Timeline } from './Timeline.tsx'
 
 const SPEEDS = [1, 2, 4, 8]
@@ -41,7 +41,7 @@ export function SessionView({ id }: { id: string }) {
                 {isLive ? 'Back to the recording' : 'Watch live'}
               </button>
             )}
-            <TestButton session={session} />
+            {session.markers.some(isReproducible) && <TestButton session={session} />}
             <DeleteButton session={session} />
           </>
         )}

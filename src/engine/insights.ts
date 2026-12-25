@@ -7,7 +7,6 @@ const RAGE_CLICKS = 3
 const RAGE_GAP = 700
 const RAGE_DISTANCE = 30
 const DEAD_AFTER = 1500
-const IDLE_AFTER = 5000
 const INTERACTIVE_TAGS = new Set(['button', 'a', 'summary'])
 export const INTERACTIVE_ROLES = new Set(
   'button link tab menuitem menuitemcheckbox menuitemradio switch checkbox radio option treeitem combobox'.split(' '),
@@ -18,11 +17,8 @@ const REACTIONS = new Set<RecordedEvent['type']>(['mutation', 'input', 'scroll',
 
 type Click = { at: number; x: number; y: number; id: number; label: string; count: number; isInteractive: boolean }
 
-/** Watches the event stream for signs of trouble, and measures how active the user was. */
+/** Watches the event stream for signs of trouble. */
 export class Insights {
-  activeMs = 0
-  clickCount = 0
-  private lastUserEvent = 0
   private lastClick: Click | null = null
   private unanswered: Click | null = null
   private readonly emit: (marker: Marker) => void
@@ -37,11 +33,6 @@ export class Insights {
     this.settle(at)
     if (REACTIONS.has(event.type)) this.unanswered = null
     const isUserEvent = USER_EVENTS.has(event.type) && !(event.type === 'click' && event.byPage)
-    if (isUserEvent) {
-      if (this.lastUserEvent) this.activeMs += Math.min(at - this.lastUserEvent, IDLE_AFTER)
-      this.lastUserEvent = at
-    }
-
     if (event.type === 'click' && !event.byPage) this.click(event.id, event.x, event.y, at, page)
     const label = describe(event)
     if (label) this.emit({ at, ...label })
@@ -64,7 +55,6 @@ export class Insights {
     const label = labelOf(target ?? page.get(id))
     const click = { at, x, y, id, label, count: isRepeat ? previous.count + 1 : 1, isInteractive: target !== null }
 
-    this.clickCount++
     this.lastClick = click
     this.unanswered ??= click
     if (click.count === RAGE_CLICKS) this.emit({ at, kind: 'rage', label })

@@ -7,7 +7,6 @@ const SCHEMA = `
     user TEXT,
     started_at INTEGER NOT NULL,
     ended_at INTEGER NOT NULL,
-    active_ms INTEGER NOT NULL DEFAULT 0,
     url TEXT NOT NULL DEFAULT '',
     title TEXT NOT NULL DEFAULT '',
     page_count INTEGER NOT NULL DEFAULT 0,
@@ -15,10 +14,6 @@ const SCHEMA = `
     width INTEGER NOT NULL DEFAULT 0,
     height INTEGER NOT NULL DEFAULT 0,
     event_count INTEGER NOT NULL DEFAULT 0,
-    click_count INTEGER NOT NULL DEFAULT 0,
-    error_count INTEGER NOT NULL DEFAULT 0,
-    rage_count INTEGER NOT NULL DEFAULT 0,
-    dead_count INTEGER NOT NULL DEFAULT 0,
     gap_count INTEGER NOT NULL DEFAULT 0,
     last_sequence INTEGER NOT NULL DEFAULT 0
   ) STRICT;

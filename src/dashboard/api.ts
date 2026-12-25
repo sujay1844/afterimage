@@ -3,7 +3,7 @@ import type { Step } from '../engine/steps.ts'
 import type { SearchResult, SessionDetail, SessionSummary } from '../shared/protocol.ts'
 import type { RecordedEvent } from '../shared/types.ts'
 
-export type Filter = 'all' | 'errors' | 'frustrated'
+export type Filter = 'all' | 'problems'
 
 async function get(path: string, signal?: AbortSignal): Promise<Response> {
   const response = await fetch(path, { signal })

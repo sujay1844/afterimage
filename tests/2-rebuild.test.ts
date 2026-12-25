@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest'
-import shopPage from '../playground/page.html?raw'
+import shopPage from './fixtures/page.html?raw'
 import { Mirror } from '../src/shared/mirror.ts'
 import { PageBuilder } from '../src/replayer/rebuild.ts'
 import type { SerializedElement } from '../src/shared/types.ts'
@@ -157,7 +157,7 @@ describe('rendering', () => {
     expect(target.querySelector('circle')!.getBoundingClientRect().width).toBe(100)
   })
 
-  test('lays out the playground page identically', () => {
+  test('lays out a page identically', () => {
     const source = openPage(shopPage)
     const { sourceMirror, targetMirror } = replay(source)
     const boxOf = (node: Node | undefined) => (node as Element | undefined)?.getBoundingClientRect().toJSON()

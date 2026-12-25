@@ -22,7 +22,7 @@ export function SearchResults({ query: latest }: { query: string }) {
     <>
       <div className="list-head">
         <h1>
-          {plural(results.length, 'visitor session')} showed “{query}”
+          {plural(results.length, 'session')} showed “{query}”
         </h1>
       </div>
       <ul className="results">

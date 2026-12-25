@@ -310,7 +310,8 @@ describe('insights', () => {
       ['rage', 'Pay'],
       ['error', 'Cannot pay'],
     ])
-    expect(store.get(SESSION)).toMatchObject({ clickCount: 4, rageCount: 1, deadCount: 1, errorCount: 1 })
+    // The error came last, but it matters most.
+    expect(store.summary(SESSION)!.problem).toMatchObject({ kind: 'error', label: 'Cannot pay' })
   })
 })
 

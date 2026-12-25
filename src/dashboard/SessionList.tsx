@@ -1,14 +1,14 @@
 import type { SessionSummary } from '../shared/protocol.ts'
 import { api, type Filter, useLoaded } from './api.ts'
-import { formatAgo, formatDevice, formatDuration, pathOf, plural, userName } from './format.ts'
+import { formatAgo, formatDuration, pathOf, plural, userName } from './format.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { Link, useUrl } from './router.tsx'
+import { LEAD_IN, MARKER_NAMES } from './Timeline.tsx'
 
-const FILTERS: Record<Filter, string> = { all: 'All', errors: 'With errors', frustrated: 'Frustrated' }
+const FILTERS: Record<Filter, string> = { all: 'All', problems: 'With problems' }
 const EMPTY: Record<Filter, string> = {
   all: 'No sessions yet.',
-  errors: 'No sessions with errors.',
-  frustrated: 'Nobody has clicked in frustration.',
+  problems: 'Nothing has gone wrong.',
 }
 
 export function SessionList() {
@@ -36,7 +36,7 @@ export function SessionList() {
               <a href="/shop/" target="_blank">
                 Visit the demo shop
               </a>{' '}
-              and your visit will show up here while it happens.
+              and your visit will show up here while it happens. Or run <code>pnpm visitors</code> to send five made-up customers.
             </p>
           )}
         </div>
@@ -54,50 +54,37 @@ export function SessionList() {
   )
 }
 
-export function SessionRow({ session }: { session: SessionSummary }) {
+function SessionRow({ session }: { session: SessionSummary }) {
+  const { problem, startedAt, endedAt } = session
   return (
-    <Link href={`/sessions/${session.id}`} className="row">
-      <span className="who">
+    <div className="row">
+      <Link href={`/sessions/${session.id}`} className="who">
         <strong>{userName(session)}</strong>
-        <span>{session.isLive ? <LiveBadge /> : formatAgo(session.startedAt)}</span>
-      </span>
+        <span>{session.isLive ? <LiveBadge /> : formatAgo(startedAt)}</span>
+      </Link>
       <span className="where">
         <strong>{session.title || 'Untitled page'}</strong>
         <span>
           {plural(session.pageCount, 'page')}, last {pathOf(session.url)}
         </span>
       </span>
-      <span className="device">{formatDevice(session)}</span>
-      <Signals session={session} />
-      <span className="length">
-        <strong>{formatDuration(session.endedAt - session.startedAt)}</strong>
-        <span>{formatDuration(session.activeMs)} active</span>
-      </span>
-    </Link>
+      {problem && (
+        <Link
+          href={`/sessions/${session.id}?t=${Math.max(problem.at - startedAt - LEAD_IN, 0)}`}
+          className={`problem ${problem.kind}`}
+        >
+          <Icon name={problem.kind as IconName} size={16} />
+          <strong>{problem.label}</strong>
+          <span>
+            {MARKER_NAMES[problem.kind]} at {formatDuration(problem.at - startedAt)}
+          </span>
+        </Link>
+      )}
+      <span className="length">{formatDuration(endedAt - startedAt)}</span>
+    </div>
   )
 }
 
 export function LiveBadge() {
   return <span className="live">Live</span>
-}
-
-export function Signals({ session }: { session: SessionSummary }) {
-  const signals: [kind: IconName, count: number, noun: string][] = [
-    ['error', session.errorCount, 'error'],
-    ['rage', session.rageCount, 'rage click'],
-    ['dead', session.deadCount, 'dead click'],
-  ]
-  return (
-    <span className="signals">
-      {signals.map(
-        ([kind, count, noun]) =>
-          count > 0 && (
-            <span key={kind} className={`signal ${kind}`}>
-              <Icon name={kind} size={16} />
-              {plural(count, noun)}
-            </span>
-          ),
-      )}
-    </span>
-  )
 }
