@@ -78,7 +78,7 @@ The rest, and how it was measured, is in [bench/results.md](bench/results.md).
 | `WRITE_KEY` | `demo` | Identifies the site that sends recordings |
 | `ALLOWED_HOSTS` | | More host names for the dashboard, separated by commas. Needs `ADMIN_PASSWORD` |
 | `ADMIN_PASSWORD` | | Turns on the public demo, described below |
-| `ADDRESS_HEADER` | | Where your proxy puts the visitor's address, such as `fly-client-ip` |
+| `ADDRESS_HEADER` | | Where your proxy puts the visitor's address, such as `x-real-ip` |
 
 By default the dashboard has no login, and answers only on this computer.
 
@@ -86,24 +86,44 @@ By default the dashboard has no login, and answers only on this computer.
 
 With an `ADMIN_PASSWORD`, anyone may visit. They see the sample visits and their own, nobody else's. You see everything after signing in at `/login`, with any user name. Uploads are limited, and visits are deleted after a week.
 
-[fly.toml](fly.toml) runs it on one small [Fly.io](https://fly.io) machine that is always on. App names are unique across Fly, so change `afterimage-replay` in that file if it is taken.
+The [Dockerfile](Dockerfile) runs anywhere. These steps put it on [Railway](https://railway.com), always on and with a disk for the recordings.
 
 ```bash
-fly apps create afterimage-replay
+railway init --name afterimage
 ```
 
 ```bash
-fly secrets set ADMIN_PASSWORD=your-password MASTER_KEY=$(openssl rand -base64 32)
+railway add --service afterimage
+```
+
+Give it one replica in the region closest to you:
+
+```bash
+railway scale
 ```
 
 ```bash
-fly deploy --ha=false
+railway volume add --mount-path /data
+```
+
+```bash
+railway domain --port 8080
+```
+
+Keep the single quotes, so that Railway fills in the domain and not your shell:
+
+```bash
+railway variable set PORT=8080 ADDRESS_HEADER=x-real-ip 'ALLOWED_HOSTS=${{RAILWAY_PUBLIC_DOMAIN}},healthcheck.railway.app' RAILWAY_DEPLOYMENT_DRAINING_SECONDS=10 MASTER_KEY=$(openssl rand -base64 32) ADMIN_PASSWORD=your-password
+```
+
+```bash
+railway up
 ```
 
 Then make the samples:
 
 ```bash
-ADMIN_PASSWORD=your-password pnpm visitors https://afterimage-replay.fly.dev
+ADMIN_PASSWORD=your-password pnpm visitors https://your-domain.up.railway.app
 ```
 
 ## Tests
