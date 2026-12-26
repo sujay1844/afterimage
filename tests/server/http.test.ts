@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, test } from 'vitest'
 import { createHttpServer } from '../../src/server/http.ts'
+import { PublicDemo } from '../../src/server/public-demo.ts'
 import type { RecordedEvent } from '../../src/shared/types.ts'
 import { at, batch, createFolder, openBackend, readAll, SESSION, setText, snapshot } from './helpers.ts'
 
@@ -15,7 +16,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup()
 })
 
-async function startServer() {
+async function startServer(demo?: PublicDemo) {
   const folder = await createFolder()
   const backend = openBackend(folder)
   await backend.pipeline.recover()
@@ -23,6 +24,7 @@ async function startServer() {
   await writeFile(join(folder, 'site', 'index.html'), 'dashboard')
   const server = createHttpServer({
     ...backend,
+    demo,
     writeKey: 'key',
     allowedHosts: ['localhost'],
     folders: { '/': join(folder, 'site') },
@@ -141,6 +143,89 @@ describe('dashboard API', () => {
     for (const path of ['/..%2freplay.sqlite', '/%2e%2e/replay.sqlite', '/missing.js', '/api/nope']) {
       expect((await fetch(base + path)).status).toBe(404)
     }
+  })
+})
+
+describe('public demo', () => {
+  const adminPassword = 'correct-horse-battery'
+  const admin = { Authorization: `Basic ${Buffer.from(`me:${adminPassword}`).toString('base64')}` }
+  const as = (visitor: string) => ({ Cookie: `other=1; visitor=${visitor}` })
+  const [ada, ben] = [as('a'.repeat(32)), as('b'.repeat(32))]
+  const visit = (id: string) =>
+    batch(1, [at(0, snapshot(`words of ${id}`)), at(1, { type: 'error', message: `error of ${id}` })], id)
+
+  async function startDemo() {
+    const server = await startServer(new PublicDemo({ adminPassword, addressHeader: 'x-address' }))
+    const visits = { 'visit-of-ada': ada, 'visit-of-ben': ben, 'visit-sample': as(adminPassword), 'visit-nobody': {}, 'visit-forged': as('everyone') }
+    for (const [id, headers] of Object.entries(visits)) expect((await server.send(visit(id), { headers })).status).toBe(200)
+    await server.pipeline.save()
+    const get = (path: string, headers: Record<string, string>) => fetch(server.base + path, { headers })
+    const idsIn = async (path: string, headers: Record<string, string>) =>
+      [...new Set((await (await get(path, headers)).text()).match(/visit-[\w-]+/g))].sort()
+    return { ...server, get, idsIn }
+  }
+
+  test('shows visitors the samples and their own visits, and the admin everything', async () => {
+    const { get, idsIn } = await startDemo()
+    for (const path of ['/api/sessions', '/api/problems', '/api/search?q=words']) {
+      expect(await idsIn(path, ada)).toEqual(['visit-of-ada', 'visit-sample'])
+      const strangers: Record<string, string>[] = [{}, as(''), as('everyone'), as('nobody'), { Authorization: 'Basic bWU6d3Jvbmc=' }]
+      for (const stranger of strangers) {
+        expect(await idsIn(path, stranger)).toEqual(['visit-sample'])
+      }
+      expect(await idsIn(path, admin)).toHaveLength(5)
+    }
+    for (const part of ['', '/blocks/0', '/steps', '/test', '/live']) {
+      expect((await get(`/api/sessions/visit-of-ben${part}`, ada)).status).toBe(404)
+    }
+    expect((await get('/api/sessions/visit-of-ben', ben)).status).toBe(200)
+    expect((await get('/login', ada)).status).toBe(401)
+  })
+
+  test('lets visitors change nothing but their own visits', async () => {
+    const { base, send, store } = await startDemo()
+    const remove = async (id: string, headers: Record<string, string>) =>
+      (await fetch(`${base}/api/sessions/${id}`, { method: 'DELETE', headers })).status
+    expect(await remove('visit-of-ben', ada)).toBe(404)
+    expect(await remove('visit-sample', ada)).toBe(403)
+    expect((await send(batch(2, [at(2, setText('x'))], 'visit-of-ben'), { headers: ada })).status).toBe(410)
+    expect(await remove('visit-of-ada', ada)).toBe(204)
+    expect((await send(visit('visit-of-ada'), { headers: ada })).status).toBe(410)
+    expect(store.ownerOf('visit-of-ada')).toBeUndefined()
+  })
+
+  test('gives every browser a cookie of its own', async () => {
+    const { get } = await startDemo()
+    const cookie = async (headers = {}) => (await get('/', headers)).headers.get('set-cookie')
+    expect(await cookie()).toMatch(/^visitor=[0-9a-f]{32};.*HttpOnly; Secure/)
+    expect(await cookie()).not.toBe(await cookie())
+    expect(await cookie(ada)).toBeNull()
+  })
+
+  test('limits what one address can use', async () => {
+    const { send, get } = await startDemo()
+    const headers = { ...ada, 'x-address': '1.1.1.1' }
+    expect((await send(null, { body: ' '.repeat(1.1 * 1024 * 1024), headers })).status).toBe(413)
+    const big = { body: ' '.repeat(0.9 * 1024 * 1024), headers }
+    for (let index = 0; index < 3; index++) expect((await send(null, big)).status).toBe(400)
+    expect((await send(null, big)).status).toBe(429)
+    expect((await send(null, { ...big, headers: { 'x-address': '2.2.2.2' } })).status).toBe(400)
+
+    const askOften = async () => {
+      for (let index = 0; index < 61; index++) await get('/api/problems', headers)
+    }
+    await Promise.all(Array.from({ length: 10 }, askOften))
+    expect((await get('/api/problems', headers)).status).toBe(429)
+    expect((await get('/api/problems', ada)).status).toBe(200)
+  })
+
+  test('forgets old visits, and the oldest when there are too many, but no samples', async () => {
+    const { store } = await startDemo()
+    expect(store.expired(0, Number.MAX_SAFE_INTEGER)).toEqual([])
+    expect(store.expired(Date.now() + 1, Number.MAX_SAFE_INTEGER)).toHaveLength(4)
+    const [oldest, ...others] = store.expired(0, 0)
+    expect([oldest, ...others]).not.toContain('visit-sample')
+    expect(others).toHaveLength(3)
   })
 })
 

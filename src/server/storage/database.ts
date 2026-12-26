@@ -23,6 +23,9 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS keys (session_id TEXT PRIMARY KEY, wrapped BLOB NOT NULL) STRICT;
   CREATE TABLE IF NOT EXISTS deleted_sessions (id TEXT PRIMARY KEY) STRICT;
 
+  -- Only filled in on a public demo.
+  CREATE TABLE IF NOT EXISTS owners (session_id TEXT PRIMARY KEY, owner TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;
+
   CREATE TABLE IF NOT EXISTS blocks (
     session_id TEXT NOT NULL,
     ordinal INTEGER NOT NULL,

@@ -42,7 +42,7 @@ export function SessionView({ id, back }: { id: string; back: string }) {
               </button>
             )}
             {session.markers.some(isReproducible) && <TestButton session={session} />}
-            <DeleteButton session={session} />
+            {session.canDelete && <DeleteButton session={session} />}
           </>
         )}
       </header>

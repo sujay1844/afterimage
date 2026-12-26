@@ -59,6 +59,10 @@ const PROBLEM = `(
 const SUMMARY_COLUMNS = `${SESSION_COLUMNS}, ${STORED_BYTES}, ${PROBLEM}`
 const BLOCK_COLUMNS = 'ordinal, kind, object, offset, length, from_time AS "from", to_time AS "to"'
 
+/** Owner of sessions that every viewer can see. */
+export const EVERYONE = 'everyone'
+const IS_VISIBLE = `(:viewer IS NULL OR sessions.id IN (SELECT session_id FROM owners WHERE owner IN (:viewer, '${EVERYONE}')))`
+
 const MAX_CACHED_TEXTS = 50_000
 
 /** A failure this close to a worse one is a symptom of it, like the clicks of someone who gets no answer. */
@@ -98,6 +102,31 @@ export class SessionStore {
 
   isDeleted(sessionId: string): boolean {
     return this.database.get('SELECT id FROM deleted_sessions WHERE id = :id', { id: sessionId }) !== undefined
+  }
+
+  /** The first to send something for a session owns it. Returns whether it belongs to this owner. */
+  claim(sessionId: string, owner: string): boolean {
+    const values = { id: sessionId, owner, now: Date.now() }
+    this.database.run('INSERT OR IGNORE INTO owners VALUES (:id, :owner, :now)', values)
+    return this.ownerOf(sessionId) === owner
+  }
+
+  ownerOf(sessionId: string): string | undefined {
+    return this.database.get<{ owner: string }>('SELECT owner FROM owners WHERE session_id = :id', { id: sessionId })?.owner
+  }
+
+  /** Sessions that are too old, or the oldest ones if together they take up too much. Samples stay. */
+  expired(before: number, maxBytes: number): string[] {
+    const rows = this.database.all<{ id: string }>(
+      `WITH totals AS (
+         SELECT session_id AS id, created_at, sum((SELECT coalesce(sum(length), 0) FROM blocks WHERE blocks.session_id = owners.session_id))
+           OVER (ORDER BY created_at DESC, session_id) AS total
+         FROM owners WHERE owner != '${EVERYONE}'
+       )
+       SELECT id FROM totals WHERE created_at < :before OR total > :maxBytes`,
+      { before, maxBytes },
+    )
+    return rows.map(({ id }) => id)
   }
 
   encodeBlock(sessionId: string, ordinal: number, json: string): Buffer | null {
@@ -144,19 +173,19 @@ export class SessionStore {
     return row && toSummary(row)
   }
 
-  list({ before, limit }: { before: number; limit: number }): Omit<SessionSummary, 'isLive'>[] {
+  list({ before, limit, viewer = null }: { before: number; limit: number; viewer?: string | null }): Omit<SessionSummary, 'isLive'>[] {
     const rows = this.database.all<SummaryRow>(
       `SELECT ${SUMMARY_COLUMNS} FROM sessions
-       WHERE started_at < :before ORDER BY started_at DESC LIMIT :limit`,
-      { before, limit },
+       WHERE started_at < :before AND ${IS_VISIBLE} ORDER BY started_at DESC LIMIT :limit`,
+      { before, limit, viewer },
     )
     return rows.map(toSummary)
   }
 
   /** What went wrong in the latest sessions, without mere symptoms. */
-  problems(sessionLimit: number): Occurrence[] {
+  problems(sessionLimit: number, viewer: string | null = null): Occurrence[] {
     return this.database.all(
-      `WITH latest AS (SELECT id, user, started_at, title FROM sessions ORDER BY started_at DESC LIMIT :sessionLimit)
+      `WITH latest AS (SELECT id, user, started_at, title FROM sessions WHERE ${IS_VISIBLE} ORDER BY started_at DESC LIMIT :sessionLimit)
        SELECT latest.id AS sessionId, user, started_at AS startedAt, title, min(at) AS at, kind, label
        FROM latest JOIN markers ON session_id = latest.id
        WHERE kind != 'navigate' AND NOT EXISTS (
@@ -166,7 +195,7 @@ export class SessionStore {
            AND ${severityOf('other')} < ${severityOf('markers')}
        )
        GROUP BY latest.id, kind, label`,
-      { sessionLimit, window: SYMPTOM_WINDOW },
+      { sessionLimit, viewer, window: SYMPTOM_WINDOW },
     )
   }
 
@@ -213,7 +242,7 @@ export class SessionStore {
     return data ? JSON.parse(zstdDecompressSync(data).toString()) : []
   }
 
-  search(query: string, limit: number): SearchHit[] {
+  search(query: string, limit: number, viewer: string | null = null): SearchHit[] {
     const words = query.match(/[\p{L}\p{N}]+/gu)
     if (!words) return []
     // The words have to appear together and in order. The last one may still be incomplete.
@@ -224,8 +253,8 @@ export class SessionStore {
        JOIN texts ON texts.id = texts_index.rowid
        JOIN moments ON text_id = texts.id
        JOIN sessions ON number = session_number
-       WHERE texts_index MATCH :phrase ORDER BY from_time DESC LIMIT :limit`,
-      { phrase, limit },
+       WHERE texts_index MATCH :phrase AND ${IS_VISIBLE} ORDER BY from_time DESC LIMIT :limit`,
+      { phrase, limit, viewer },
     )
   }
 
@@ -237,6 +266,7 @@ export class SessionStore {
     this.database.transaction(() => {
       this.database.run('INSERT OR IGNORE INTO deleted_sessions VALUES (:id)', { id: sessionId })
       this.database.run('DELETE FROM keys WHERE session_id = :id', { id: sessionId })
+      this.database.run('DELETE FROM owners WHERE session_id = :id', { id: sessionId })
       const texts = this.database.all<{ id: number }>(
         `SELECT DISTINCT text_id AS id FROM moments WHERE session_number = ${SESSION_NUMBER}`,
         { id: sessionId },

@@ -143,6 +143,8 @@ const sizes = [[1280, 800], [1440, 900], [1180, 760], [1366, 768], [820, 1100], 
 async function send(index: number) {
   const [width, height] = sizes[index]!
   const context = await browser.newContext({ viewport: { width, height } })
+  // On a public demo, this makes the visits samples that everyone can see.
+  if (process.env.ADMIN_PASSWORD) await context.addCookies([{ name: 'visitor', value: process.env.ADMIN_PASSWORD, url: base }])
   const page = await context.newPage()
   await page.goto(`${base}/shop/`)
   try {

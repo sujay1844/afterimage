@@ -66,6 +66,7 @@ export type SessionDetail = SessionSummary & {
   activity: number[]
   /** Stretches in which the user did nothing. */
   idle: Period[]
+  canDelete: boolean
 }
 
 export type SearchHit = { sessionId: string; nodeId: number; text: string; from: number; to: number }

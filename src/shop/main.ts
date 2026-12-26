@@ -16,6 +16,8 @@ import './quantity-picker.ts'
 
 export type Page = { title: string; element: HTMLElement }
 
+/** The server keeps visits private when it is open to the internet. */
+const isPublic = !['localhost', '127.0.0.1'].includes(location.hostname)
 const client = start({ server: location.origin, writeKey: 'demo' })
 
 renderHeader()
@@ -88,6 +90,7 @@ function renderFooter(): void {
       </div>
       <p class="recording">
         This is a demo shop, and your visit is being recorded.
+        ${isPublic && 'Only you and the author can see it, and it is deleted after a week.'}
         <a href="/sessions/${client.sessionId}" target="_blank" rel="noopener">Watch your own replay</a>
       </p>`,
   )

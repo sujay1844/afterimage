@@ -1,0 +1,30 @@
+# Secrets to set first: ADMIN_PASSWORD and MASTER_KEY
+app = 'afterimage-replay'
+primary_region = 'sin'
+
+[env]
+  ALLOWED_HOSTS = 'afterimage-replay.fly.dev'
+  ADDRESS_HEADER = 'fly-client-ip'
+
+[mounts]
+  source = 'data'
+  destination = '/data'
+  initial_size = '1GB'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'off'
+
+  [[http_service.checks]]
+    method = 'GET'
+    path = '/'
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '10s'
+    [http_service.checks.headers]
+      Host = 'afterimage-replay.fly.dev'
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '256mb'

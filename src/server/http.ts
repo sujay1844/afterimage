@@ -11,7 +11,8 @@ import { ACTIVITY_BUCKET, type Watcher } from './ingest/session.ts'
 import type { Pipeline } from './ingest/pipeline.ts'
 import { isBatch } from './ingest/validate.ts'
 import { groupProblems } from './problems.ts'
-import type { SessionStore } from './storage/session-store.ts'
+import type { PublicDemo } from './public-demo.ts'
+import { EVERYONE, type SessionStore } from './storage/session-store.ts'
 
 const MAX_BODY = 10 * 1024 * 1024
 const MAX_DECODED_BODY = 32 * 1024 * 1024
@@ -56,6 +57,8 @@ export type ServerOptions = {
   allowedHosts: string[]
   /** Built files, by the URL path they are served under. */
   folders: Record<string, string>
+  /** Without it, whoever reaches the dashboard sees everything. */
+  demo?: PublicDemo
   /** Extra endpoints, for the demo shop. */
   routes?: [method: string, pathname: string, handler: Handler][]
 }
@@ -73,7 +76,7 @@ type Params = Record<string, string | undefined>
 export type Handler = (request: IncomingMessage, response: ServerResponse, params: Params, url: URL) => Promise<void> | void
 
 export function createHttpServer(options: ServerOptions): Server {
-  const { store, pipeline } = options
+  const { store, pipeline, demo } = options
   const routes: (readonly [method: string, pattern: URLPattern, handler: Handler])[] = [
     ['POST', new URLPattern({ pathname: '/ingest' }), ingest],
     ['GET', new URLPattern({ pathname: '/api/sessions' }), listSessions],
@@ -101,6 +104,7 @@ export function createHttpServer(options: ServerOptions): Server {
 
   async function route(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url!, 'http://localhost')
+    if (demo && !demo.admits(request)) throw new HttpError(429, 'Too many requests')
     if (url.pathname === '/ingest') {
       response.setHeader('Access-Control-Allow-Origin', '*')
       response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Content-Encoding')
@@ -111,12 +115,37 @@ export function createHttpServer(options: ServerOptions): Server {
 
     const isRead = request.method === 'GET' || request.method === 'HEAD'
     const match = routes.find(([method, pattern]) => method === request.method && pattern.test(url))
-    if (match) return match[2](request, response, match[1].exec(url)!.pathname.groups, url)
-    if (isRead && !url.pathname.startsWith('/api/')) return sendFile(url.pathname, response)
+    if (match) {
+      const params: Params = match[1].exec(url)!.pathname.groups
+      if (params.id !== undefined) requireVisible(request, params.id)
+      return match[2](request, response, params, url)
+    }
+    if (demo && isRead && url.pathname === '/login') return logIn(request, response)
+    if (isRead && !url.pathname.startsWith('/api/')) return sendFile(url.pathname, request, response)
     throw new HttpError(404, 'Not found')
   }
 
-  /** The dashboard has no login, so other websites must not be able to reach it through the user's browser. */
+  function viewerOf(request: IncomingMessage): string | null {
+    return demo ? demo.viewerOf(request) : null
+  }
+
+  function requireVisible(request: IncomingMessage, id: string) {
+    const viewer = viewerOf(request)
+    const owner = store.ownerOf(id)
+    if (viewer !== null && owner !== viewer && owner !== EVERYONE) throw new HttpError(404, 'No such session')
+  }
+
+  function canDelete(request: IncomingMessage, id: string): boolean {
+    return viewerOf(request) === null || store.ownerOf(id) !== EVERYONE
+  }
+
+  /** The browser asks for the password, and sends it along from then on. */
+  function logIn(request: IncomingMessage, response: ServerResponse) {
+    if (demo!.isAdmin(request)) return void response.writeHead(302, { Location: '/' }).end()
+    response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Afterimage"' }).end()
+  }
+
+  /** Other websites must not be able to reach the dashboard through the user's browser. */
   function requireOwnPage({ headers }: IncomingMessage) {
     const host = URL.parse(`http://${headers.host}`)?.hostname ?? ''
     if (!options.allowedHosts.includes(host)) throw new HttpError(403, 'Unknown host')
@@ -129,8 +158,13 @@ export function createHttpServer(options: ServerOptions): Server {
 
   async function ingest(request: IncomingMessage, response: ServerResponse, _params: Params, url: URL) {
     if (url.searchParams.get('key') !== options.writeKey) throw new HttpError(401, 'Unknown write key')
-    const batch = await readJson(request)
+    const body = await readBody(request, demo?.maxBatchBytes)
+    if (demo && !demo.admitsUpload(request, body.length)) throw new HttpError(429, 'Too much data')
+    const batch = parseJson(body)
     if (!isBatch(batch)) throw new HttpError(400, 'Invalid batch')
+    if (demo && (store.isDeleted(batch.sessionId) || !store.claim(batch.sessionId, demo.ownerOf(request)))) {
+      throw new HttpError(410, 'This session is not accepted')
+    }
 
     const received = await pipeline.receive(batch, request.headers['user-agent'] ?? '')
     if (received.status === 'busy') throw new HttpError(503, 'Too many batches are waiting for a missing one')
@@ -138,17 +172,17 @@ export function createHttpServer(options: ServerOptions): Server {
     sendJson(response, { isWatched: received.session.watchers.size > 0 } satisfies IngestReply)
   }
 
-  async function listSessions(_request: IncomingMessage, response: ServerResponse, _params: Params, { searchParams }: URL) {
+  async function listSessions(request: IncomingMessage, response: ServerResponse, _params: Params, { searchParams }: URL) {
     const before = Number(searchParams.get('before')) || Number.MAX_SAFE_INTEGER
-    const sessions = store.list({ before, limit: 100 })
+    const sessions = store.list({ before, limit: 100, viewer: viewerOf(request) })
     sendJson(response, await Promise.all(sessions.map(withStatus)))
   }
 
-  function listProblems(_request: IncomingMessage, response: ServerResponse) {
-    sendJson(response, groupProblems(store.problems(MAX_PROBLEM_SESSIONS)))
+  function listProblems(request: IncomingMessage, response: ServerResponse) {
+    sendJson(response, groupProblems(store.problems(MAX_PROBLEM_SESSIONS, viewerOf(request))))
   }
 
-  async function getSession(_request: IncomingMessage, response: ServerResponse, { id = '' }: Params) {
+  async function getSession(request: IncomingMessage, response: ServerResponse, { id = '' }: Params) {
     if (pipeline.isActive(id)) await pipeline.save()
     const session = store.summary(id)
     if (!session) throw new HttpError(404, 'No such session')
@@ -159,11 +193,13 @@ export function createHttpServer(options: ServerOptions): Server {
       blocks: store.blocks(id).map(({ ordinal, kind, from, to, length }) => ({ ordinal, kind, from, to, length })),
       activity: toSlices(activity, session.endedAt - session.startedAt),
       idle: findIdle(activity, session),
+      canDelete: canDelete(request, id),
     } satisfies SessionDetail)
   }
 
   async function deleteSession(request: IncomingMessage, response: ServerResponse, { id = '' }: Params) {
     requireSameOrigin(request)
+    if (!canDelete(request, id)) throw new HttpError(403, 'Samples cannot be deleted')
     await pipeline.delete(id)
     response.writeHead(204).end()
   }
@@ -187,7 +223,8 @@ export function createHttpServer(options: ServerOptions): Server {
   async function getTest(request: IncomingMessage, response: ServerResponse, { id = '' }: Params) {
     const steps = await readSteps(id)
     const first = steps.find((step) => step.kind === 'navigate')
-    const source = `http://${request.headers.host}/sessions/${id}`
+    const protocol = request.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'
+    const source = `${protocol}://${request.headers.host}/sessions/${id}`
     const test = toPlaywrightTest(steps, { title: first?.title || 'Recorded session', source })
     response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end(test)
   }
@@ -227,8 +264,8 @@ export function createHttpServer(options: ServerOptions): Server {
     request.on('close', () => session.watchers.delete(watcher))
   }
 
-  async function search(_request: IncomingMessage, response: ServerResponse, _params: Params, { searchParams }: URL) {
-    const hits = Object.groupBy(store.search(searchParams.get('q') ?? '', MAX_HITS), ({ sessionId }) => sessionId)
+  async function search(request: IncomingMessage, response: ServerResponse, _params: Params, { searchParams }: URL) {
+    const hits = Object.groupBy(store.search(searchParams.get('q') ?? '', MAX_HITS, viewerOf(request)), ({ sessionId }) => sessionId)
     const results = Object.entries(hits).map(async ([id, found]): Promise<SearchResult | null> => {
       const session = store.summary(id)
       return session ? { session: await withStatus(session), hits: found!.toSorted((a, b) => a.from - b.from) } : null
@@ -240,7 +277,7 @@ export function createHttpServer(options: ServerOptions): Server {
     return { ...session, isLive: await pipeline.isLive(session.id) }
   }
 
-  async function sendFile(pathname: string, response: ServerResponse) {
+  async function sendFile(pathname: string, request: IncomingMessage, response: ServerResponse) {
     const prefix = Object.keys(options.folders)
       .toSorted((a, b) => b.length - a.length)
       .find((candidate) => pathname.startsWith(candidate))
@@ -252,7 +289,9 @@ export function createHttpServer(options: ServerOptions): Server {
     const file = extname(path) ? path : join(folder, 'index.html')
     const info = await stat(file).catch(() => null)
     if (!info?.isFile()) throw new HttpError(404, 'Not found')
+    const cookie = extname(file) === '.html' && demo?.newCookie(request)
     response.writeHead(200, {
+      ...(cookie && { 'Set-Cookie': cookie }),
       'Content-Type': CONTENT_TYPES[extname(file)] ?? 'application/octet-stream',
       'Content-Length': info.size,
       'Cache-Control': 'no-cache',
@@ -265,17 +304,31 @@ export function createHttpServer(options: ServerOptions): Server {
 }
 
 export async function readJson(request: IncomingMessage): Promise<unknown> {
+  return parseJson(await readBody(request))
+}
+
+async function readBody(request: IncomingMessage, maxBytes = MAX_DECODED_BODY): Promise<Buffer> {
+  const maxSent = Math.min(maxBytes, MAX_BODY)
   const chunks: Buffer[] = []
   let length = 0
   for await (const chunk of request as AsyncIterable<Buffer>) {
     length += chunk.length
-    if (length > MAX_BODY) throw new HttpError(413, 'Batch too large')
-    chunks.push(chunk)
+    if (length <= maxSent) chunks.push(chunk)
   }
+  // Only now, because the sender does not hear an answer that comes in the middle of its request.
+  if (length > maxSent) throw new HttpError(413, 'Batch too large')
   const body = Buffer.concat(chunks)
+  if (request.headers['content-encoding'] !== 'gzip') return body
   try {
-    const isCompressed = request.headers['content-encoding'] === 'gzip'
-    return JSON.parse((isCompressed ? gunzipSync(body, { maxOutputLength: MAX_DECODED_BODY }) : body).toString())
+    return gunzipSync(body, { maxOutputLength: maxBytes })
+  } catch {
+    throw new HttpError(400, 'Unreadable batch')
+  }
+}
+
+function parseJson(body: Buffer): unknown {
+  try {
+    return JSON.parse(body.toString())
   } catch {
     throw new HttpError(400, 'Unreadable batch')
   }
